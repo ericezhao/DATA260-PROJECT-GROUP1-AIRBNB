@@ -4,6 +4,9 @@ from uuid import uuid4
 
 import httpx
 
+from app.config import settings
+from shared.kafka import new_event
+from shared.kafka.producer import EnvelopeProducer
 from app.database.connection import get_mongo_db
 from app.schemas.messaging import (
     CreateReviewRequest,
@@ -18,8 +21,14 @@ from app.services import messaging as messaging_service
 from shared.auth import CurrentUser
 from shared.errors import AppError
 
-GATEWAY_URL = getenv(
-    "GATEWAY_URL", "http://localhost:8000"
+PROPERTY_SERVICE_URL = getenv(
+    "PROPERTY_SERVICE_URL",
+    "http://localhost:8111",
+)
+
+BOOKING_SERVICE_URL = getenv(
+    "BOOKING_SERVICE_URL",
+    "http://localhost:8121",
 ).rstrip("/")
 
 def _call_service(url: str, body: dict, authorization: str | None) -> dict:
@@ -55,7 +64,7 @@ def _call_service(url: str, body: dict, authorization: str | None) -> dict:
 
 def _get_property(property_id: int, authorization: str | None) -> dict:
     return _call_service(
-        f"{GATEWAY_URL}/api/v1/properties/get",
+        f"{PROPERTY_SERVICE_URL}/api/v1/properties/get",
         {"property_id": property_id},
         authorization,
     )
@@ -63,7 +72,7 @@ def _get_property(property_id: int, authorization: str | None) -> dict:
 
 def _get_reservation(reservation_id: str, authorization: str | None) -> dict:
     return _call_service(
-        f"{GATEWAY_URL}/api/v1/bookings/get",
+        f"{BOOKING_SERVICE_URL}/api/v1/bookings/get",
         {"reservation_id": reservation_id},
         authorization,
     )
@@ -413,6 +422,45 @@ def list_messages(
         "has_more": has_more,
     }
 
+def _publish_message_sent(
+    message: dict,
+    user: CurrentUser,
+    is_first_guest_message: bool,
+    reply_to_guest_message_at: str | None,
+) -> None:
+    message_timestamp = message["timestamp"].isoformat()
+
+    event = new_event(
+        "message.sent",
+        source_service=settings.service_name,
+        actor_id=user.actor_id,
+        entity_type="message",
+        entity_id=message["message_id"],
+        idempotency_key=f"message.sent:{message['message_id']}",
+        payload={
+            "thread_id": message["thread_id"],
+            "sender_id": message["sender_id"],
+            "receiver_id": message["receiver_id"],
+            "timestamp": message_timestamp,
+            "is_first_guest_message": is_first_guest_message,
+            "reply_to_guest_message_at": reply_to_guest_message_at,
+        },
+    )
+
+    producer = EnvelopeProducer(
+        settings.kafka_bootstrap_servers,
+        client_id="messaging-review-service",
+    )
+
+    try:
+        producer.publish(
+            "message.sent",
+            event,
+            key=message["thread_id"],
+        )
+    finally:
+        producer.close()
+
 def send_message(
     payload: SendMessageRequest,
     user: CurrentUser,
@@ -472,6 +520,35 @@ def send_message(
     else:
         receiver_id = f"guest:{thread['guest_id']}"
 
+    guest_actor_id = f"guest:{thread['guest_id']}"
+
+    guest_message_count = messages.count_documents(
+        {
+            "thread_id": payload.thread_id,
+            "sender_id": guest_actor_id,
+        }
+    )
+
+    is_first_guest_message = (
+        user.role == "guest" and guest_message_count == 0
+    )
+
+    reply_to_guest_message_at = None
+
+    if user.role == "host":
+        latest_guest_message = messages.find_one(
+            {
+                "thread_id": payload.thread_id,
+                "sender_id": guest_actor_id,
+            },
+            sort=[("timestamp", -1)],
+        )
+
+        if latest_guest_message is not None:
+            reply_to_guest_message_at = (
+                latest_guest_message["timestamp"].isoformat()
+            )
+
     message = {
         "message_id": uuid4().hex,
         "thread_id": payload.thread_id,
@@ -484,6 +561,12 @@ def send_message(
     }
 
     messages.insert_one(message.copy())
+    _publish_message_sent(
+    message,
+    user,
+    is_first_guest_message,
+    reply_to_guest_message_at,
+)
 
     return message, True
 
