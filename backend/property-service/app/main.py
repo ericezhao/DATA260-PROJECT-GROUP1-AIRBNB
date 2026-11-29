@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
-from app.routes import health
+from app.routes import health, media, properties
 from shared.errors import register_exception_handlers
 
 app = FastAPI(
@@ -25,11 +25,11 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Cache", "X-Trace-ID", "X-Request-ID"],
 )
 
 register_exception_handlers(app)
 
 app.include_router(health.router)
-# Add feature routers here, e.g.:
-# from app.routes import properties
-# app.include_router(properties.router, prefix="/api/v1/properties")
+app.include_router(properties.router, prefix="/api/v1")
+app.include_router(media.router)
