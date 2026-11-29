@@ -18,8 +18,14 @@ from app.services import messaging as messaging_service
 from shared.auth import CurrentUser
 from shared.errors import AppError
 
-GATEWAY_URL = getenv(
-    "GATEWAY_URL", "http://localhost:8000"
+PROPERTY_SERVICE_URL = getenv(
+    "PROPERTY_SERVICE_URL",
+    "http://localhost:8111",
+)
+
+BOOKING_SERVICE_URL = getenv(
+    "BOOKING_SERVICE_URL",
+    "http://localhost:8121",
 ).rstrip("/")
 
 def _call_service(url: str, body: dict, authorization: str | None) -> dict:
@@ -55,7 +61,7 @@ def _call_service(url: str, body: dict, authorization: str | None) -> dict:
 
 def _get_property(property_id: int, authorization: str | None) -> dict:
     return _call_service(
-        f"{GATEWAY_URL}/api/v1/properties/get",
+        f"{PROPERTY_SERVICE_URL}/api/v1/properties/get",
         {"property_id": property_id},
         authorization,
     )
@@ -63,7 +69,7 @@ def _get_property(property_id: int, authorization: str | None) -> dict:
 
 def _get_reservation(reservation_id: str, authorization: str | None) -> dict:
     return _call_service(
-        f"{GATEWAY_URL}/api/v1/bookings/get",
+        f"{BOOKING_SERVICE_URL}/api/v1/bookings/get",
         {"reservation_id": reservation_id},
         authorization,
     )
