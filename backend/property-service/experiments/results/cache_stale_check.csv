@@ -1,0 +1,7 @@
+step,search_x_cache,search_price,detail_x_cache,detail_price,version,update_status,update_ms
+1 first read,MISS,237.00,HIT,237.00,3,,
+2 repeat read (cached),HIT,237.00,HIT,237.00,3,,
+3 host update 237.00 -> 248.00,,,,,4,200,23.47
+4 read right after update,MISS,248.00,MISS,248.00,4,,
+5 repeat read (cached again),HIT,248.00,HIT,248.00,4,,
+6 after restoring 237.00,MISS,237.00,MISS,237.00,5,,

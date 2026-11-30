@@ -1,0 +1,5 @@
+# Extra libraries for the experiment scripts (install into the repo .venv):
+#   .venv/bin/pip install -r backend/property-service/experiments/requirements.txt
+matplotlib>=3.8,<4.0
+websockets>=12.0
+httpx>=0.27,<1.0
