@@ -1,0 +1,459 @@
+{
+ "experiment": "Search strategy comparison (spec 13.8)",
+ "run_at": "2026-11-29T22:04:56Z",
+ "command": "PYTHONPATH=. .venv/bin/python backend/property-service/experiments/search_strategies.py --scale 20000 --concurrency 1 10 50 --requests 400",
+ "dataset": {
+  "properties": 20240,
+  "property_amenities": 111491,
+  "property_photos": 488,
+  "availability_blocks": 60,
+  "active_properties": 20230
+ },
+ "machine": {
+  "os": "Darwin 27.2.0 (arm64)",
+  "cpu": "Apple M1",
+  "cpu_cores": 8,
+  "memory_gb": 8.0,
+  "python": "3.13.9",
+  "docker": "29.2.1",
+  "mysql": "8.4 (Docker)",
+  "redis": "7.4 (Docker)",
+  "kafka": "3.9 (Docker, single broker)",
+  "api": "uvicorn, 1 process (./scripts/start-service.sh property-service)"
+ },
+ "workload": [
+  {
+   "location": "San Jose",
+   "guests": 2,
+   "price_max": "300.00",
+   "sort": "relevance"
+  },
+  {
+   "location": "San Jose",
+   "amenities": [
+    "wifi",
+    "parking"
+   ],
+   "property_types": [
+    "apartment",
+    "condo",
+    "house"
+   ],
+   "sort": "price_asc"
+  },
+  {
+   "location": "San Jose",
+   "q": "hot tub",
+   "sort": "relevance"
+  },
+  {
+   "q": "family",
+   "min_rating": 4.0,
+   "sort": "rating"
+  },
+  {
+   "location": "Sunnyvale",
+   "guests": 3,
+   "price_max": "300.00",
+   "sort": "relevance"
+  },
+  {
+   "location": "Sunnyvale",
+   "amenities": [
+    "wifi",
+    "parking"
+   ],
+   "property_types": [
+    "apartment",
+    "condo",
+    "house"
+   ],
+   "sort": "price_asc"
+  },
+  {
+   "location": "Sunnyvale",
+   "q": "downtown",
+   "sort": "relevance"
+  },
+  {
+   "q": "studio",
+   "min_rating": 4.0,
+   "sort": "rating"
+  },
+  {
+   "location": "Cupertino",
+   "guests": 4,
+   "price_max": "300.00",
+   "sort": "relevance"
+  },
+  {
+   "location": "Cupertino",
+   "amenities": [
+    "wifi",
+    "parking"
+   ],
+   "property_types": [
+    "apartment",
+    "condo",
+    "house"
+   ],
+   "sort": "price_asc"
+  },
+  {
+   "location": "Cupertino",
+   "q": "quiet",
+   "sort": "relevance"
+  },
+  {
+   "q": "workspace",
+   "min_rating": 4.0,
+   "sort": "rating"
+  },
+  {
+   "location": "Santa Clara",
+   "guests": 2,
+   "price_max": "300.00",
+   "sort": "relevance"
+  },
+  {
+   "location": "Santa Clara",
+   "amenities": [
+    "wifi",
+    "parking"
+   ],
+   "property_types": [
+    "apartment",
+    "condo",
+    "house"
+   ],
+   "sort": "price_asc"
+  },
+  {
+   "location": "Santa Clara",
+   "q": "family",
+   "sort": "relevance"
+  },
+  {
+   "q": "hot tub",
+   "min_rating": 4.0,
+   "sort": "rating"
+  },
+  {
+   "location": "Mountain View",
+   "guests": 3,
+   "price_max": "300.00",
+   "sort": "relevance"
+  },
+  {
+   "location": "Mountain View",
+   "amenities": [
+    "wifi",
+    "parking"
+   ],
+   "property_types": [
+    "apartment",
+    "condo",
+    "house"
+   ],
+   "sort": "price_asc"
+  },
+  {
+   "location": "Mountain View",
+   "q": "studio",
+   "sort": "relevance"
+  },
+  {
+   "q": "downtown",
+   "min_rating": 4.0,
+   "sort": "rating"
+  },
+  {
+   "location": "Palo Alto",
+   "guests": 4,
+   "price_max": "300.00",
+   "sort": "relevance"
+  },
+  {
+   "location": "Palo Alto",
+   "amenities": [
+    "wifi",
+    "parking"
+   ],
+   "property_types": [
+    "apartment",
+    "condo",
+    "house"
+   ],
+   "sort": "price_asc"
+  },
+  {
+   "location": "Palo Alto",
+   "q": "workspace",
+   "sort": "relevance"
+  },
+  {
+   "q": "quiet",
+   "min_rating": 4.0,
+   "sort": "rating"
+  }
+ ],
+ "same_results": [
+  {
+   "query": "{'location': 'San Jose', 'guests': 2, 'price_max': '300.00'}",
+   "indexed": 1320,
+   "fulltext": 1320,
+   "cached": 1320
+  },
+  {
+   "query": "{'location': 'San Jose', 'amenities': ['wifi', 'parking'], 'property_types': ['apartment', 'condo', 'house']}",
+   "indexed": 343,
+   "fulltext": 343,
+   "cached": 343
+  },
+  {
+   "query": "{'location': 'San Jose', 'q': 'hot tub'}",
+   "indexed": 196,
+   "fulltext": 3142,
+   "cached": 196
+  },
+  {
+   "query": "{'q': 'family', 'min_rating': 4.0}",
+   "indexed": 10341,
+   "fulltext": 10341,
+   "cached": 10341
+  },
+  {
+   "query": "{'location': 'Sunnyvale', 'guests': 3, 'price_max': '300.00'}",
+   "indexed": 1223,
+   "fulltext": 1223,
+   "cached": 1223
+  },
+  {
+   "query": "{'location': 'Sunnyvale', 'amenities': ['wifi', 'parking'], 'property_types': ['apartment', 'condo', 'house']}",
+   "indexed": 376,
+   "fulltext": 376,
+   "cached": 376
+  },
+  {
+   "query": "{'location': 'Sunnyvale', 'q': 'downtown'}",
+   "indexed": 2549,
+   "fulltext": 2549,
+   "cached": 2549
+  },
+  {
+   "query": "{'q': 'studio', 'min_rating': 4.0}",
+   "indexed": 10243,
+   "fulltext": 10243,
+   "cached": 10243
+  }
+ ],
+ "summary": [
+  {
+   "strategy": "indexed",
+   "concurrency": 1,
+   "n": 400,
+   "avg_ms": 40.2,
+   "p50_ms": 34.0,
+   "p95_ms": 70.1,
+   "p99_ms": 89.07,
+   "max_ms": 173.47,
+   "throughput_rps": 24.8,
+   "error_rate_pct": 0.0,
+   "cache_hit_pct": 0.0,
+   "q_p50_ms": 54.18,
+   "filter_p50_ms": 27.72,
+   "mysql_cpu_avg_pct": 47.2,
+   "mysql_cpu_max_pct": 51.4,
+   "mysql_mem_max_mb": 705.6,
+   "redis_cpu_avg_pct": 1.0,
+   "redis_cpu_max_pct": 1.1,
+   "redis_mem_max_mb": 8.5,
+   "redis_used_memory_delta_kb": -34.5,
+   "api_rss_mb": 55.9
+  },
+  {
+   "strategy": "fulltext",
+   "concurrency": 1,
+   "n": 400,
+   "avg_ms": 69.87,
+   "p50_ms": 86.38,
+   "p95_ms": 153.34,
+   "p99_ms": 168.86,
+   "max_ms": 416.18,
+   "throughput_rps": 14.3,
+   "error_rate_pct": 0.0,
+   "cache_hit_pct": 0.0,
+   "q_p50_ms": 100.57,
+   "filter_p50_ms": 26.67,
+   "mysql_cpu_avg_pct": 67.6,
+   "mysql_cpu_max_pct": 83.0,
+   "mysql_mem_max_mb": 704.7,
+   "redis_cpu_avg_pct": 0.9,
+   "redis_cpu_max_pct": 1.9,
+   "redis_mem_max_mb": 9.0,
+   "redis_used_memory_delta_kb": -399.1,
+   "api_rss_mb": 55.2
+  },
+  {
+   "strategy": "cached",
+   "concurrency": 1,
+   "n": 400,
+   "avg_ms": 10.26,
+   "p50_ms": 7.05,
+   "p95_ms": 27.41,
+   "p99_ms": 63.23,
+   "max_ms": 174.12,
+   "throughput_rps": 97.2,
+   "error_rate_pct": 0.0,
+   "cache_hit_pct": 94.0,
+   "q_p50_ms": 7.08,
+   "filter_p50_ms": 7.04,
+   "mysql_cpu_avg_pct": 13.3,
+   "mysql_cpu_max_pct": 26.2,
+   "mysql_mem_max_mb": 704.2,
+   "redis_cpu_avg_pct": 5.2,
+   "redis_cpu_max_pct": 5.8,
+   "redis_mem_max_mb": 8.9,
+   "redis_used_memory_delta_kb": -379.5,
+   "api_rss_mb": 45.5
+  },
+  {
+   "strategy": "indexed",
+   "concurrency": 10,
+   "n": 400,
+   "avg_ms": 76.03,
+   "p50_ms": 70.92,
+   "p95_ms": 114.59,
+   "p99_ms": 149.3,
+   "max_ms": 175.3,
+   "throughput_rps": 129.3,
+   "error_rate_pct": 0.0,
+   "cache_hit_pct": 0.0,
+   "q_p50_ms": 81.25,
+   "filter_p50_ms": 63.12,
+   "mysql_cpu_avg_pct": 261.6,
+   "mysql_cpu_max_pct": 337.0,
+   "mysql_mem_max_mb": 705.5,
+   "redis_cpu_avg_pct": 2.1,
+   "redis_cpu_max_pct": 3.7,
+   "redis_mem_max_mb": 8.4,
+   "redis_used_memory_delta_kb": -655.6,
+   "api_rss_mb": 67.7
+  },
+  {
+   "strategy": "fulltext",
+   "concurrency": 10,
+   "n": 400,
+   "avg_ms": 173.62,
+   "p50_ms": 163.89,
+   "p95_ms": 321.21,
+   "p99_ms": 404.86,
+   "max_ms": 445.28,
+   "throughput_rps": 56.2,
+   "error_rate_pct": 0.0,
+   "cache_hit_pct": 0.0,
+   "q_p50_ms": 243.82,
+   "filter_p50_ms": 92.38,
+   "mysql_cpu_avg_pct": 451.1,
+   "mysql_cpu_max_pct": 567.0,
+   "mysql_mem_max_mb": 768.3,
+   "redis_cpu_avg_pct": 4.8,
+   "redis_cpu_max_pct": 5.7,
+   "redis_mem_max_mb": 8.1,
+   "redis_used_memory_delta_kb": -635.8,
+   "api_rss_mb": 63.1
+  },
+  {
+   "strategy": "cached",
+   "concurrency": 10,
+   "n": 400,
+   "avg_ms": 36.51,
+   "p50_ms": 25.1,
+   "p95_ms": 79.21,
+   "p99_ms": 351.56,
+   "max_ms": 358.22,
+   "throughput_rps": 269.4,
+   "error_rate_pct": 0.0,
+   "cache_hit_pct": 94.0,
+   "q_p50_ms": 25.23,
+   "filter_p50_ms": 24.86,
+   "mysql_cpu_avg_pct": 0.9,
+   "mysql_cpu_max_pct": 0.9,
+   "mysql_mem_max_mb": 767.4,
+   "redis_cpu_avg_pct": 7.5,
+   "redis_cpu_max_pct": 7.5,
+   "redis_mem_max_mb": 9.3,
+   "redis_used_memory_delta_kb": 421.1,
+   "api_rss_mb": 44.5
+  },
+  {
+   "strategy": "indexed",
+   "concurrency": 50,
+   "n": 400,
+   "avg_ms": 481.82,
+   "p50_ms": 444.93,
+   "p95_ms": 831.52,
+   "p99_ms": 992.04,
+   "max_ms": 1173.69,
+   "throughput_rps": 98.9,
+   "error_rate_pct": 0.0,
+   "cache_hit_pct": 0.0,
+   "q_p50_ms": 464.77,
+   "filter_p50_ms": 421.52,
+   "mysql_cpu_avg_pct": 271.3,
+   "mysql_cpu_max_pct": 381.1,
+   "mysql_mem_max_mb": 771.6,
+   "redis_cpu_avg_pct": 7.9,
+   "redis_cpu_max_pct": 11.2,
+   "redis_mem_max_mb": 8.0,
+   "redis_used_memory_delta_kb": -272.9,
+   "api_rss_mb": 99.5
+  },
+  {
+   "strategy": "fulltext",
+   "concurrency": 50,
+   "n": 400,
+   "avg_ms": 1000.51,
+   "p50_ms": 739.97,
+   "p95_ms": 2036.94,
+   "p99_ms": 2351.51,
+   "max_ms": 2838.7,
+   "throughput_rps": 45.2,
+   "error_rate_pct": 0.0,
+   "cache_hit_pct": 0.0,
+   "q_p50_ms": 1373.05,
+   "filter_p50_ms": 587.6,
+   "mysql_cpu_avg_pct": 629.8,
+   "mysql_cpu_max_pct": 964.1,
+   "mysql_mem_max_mb": 1057.8,
+   "redis_cpu_avg_pct": 4.1,
+   "redis_cpu_max_pct": 6.0,
+   "redis_mem_max_mb": 7.8,
+   "redis_used_memory_delta_kb": -15.0,
+   "api_rss_mb": 60.1
+  },
+  {
+   "strategy": "cached",
+   "concurrency": 50,
+   "n": 400,
+   "avg_ms": 154.07,
+   "p50_ms": 135.65,
+   "p95_ms": 278.18,
+   "p99_ms": 376.19,
+   "max_ms": 386.1,
+   "throughput_rps": 290.7,
+   "error_rate_pct": 0.0,
+   "cache_hit_pct": 92.8,
+   "q_p50_ms": 135.81,
+   "filter_p50_ms": 135.41,
+   "mysql_cpu_avg_pct": 18.9,
+   "mysql_cpu_max_pct": 18.9,
+   "mysql_mem_max_mb": 1054.7,
+   "redis_cpu_avg_pct": 10.0,
+   "redis_cpu_max_pct": 10.0,
+   "redis_mem_max_mb": 8.8,
+   "redis_used_memory_delta_kb": 820.6,
+   "api_rss_mb": 74.3
+  }
+ ]
+}

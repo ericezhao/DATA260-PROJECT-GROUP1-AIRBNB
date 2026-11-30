@@ -1,0 +1,7 @@
+phase,statuses,x_cache,n,avg_ms,p50_ms,p95_ms,p99_ms,max_ms
+redis up,[200],"['HIT', 'MISS']",3,12.22,10.62,19.37,20.15,20.35
+redis up (detail),[200],"['HIT', 'MISS']",3,13.91,9.67,23.33,24.55,24.85
+redis stopped,[200],['BYPASS'],20,12.17,10.6,18.43,30.07,32.98
+redis stopped (detail),[200],['BYPASS'],20,21.15,19.46,29.06,32.83,33.77
+redis restarted,[200],['HIT'],3,14.31,13.8,16.77,17.03,17.1
+redis restarted (detail),[200],['HIT'],3,15.03,15.42,16.12,16.18,16.2

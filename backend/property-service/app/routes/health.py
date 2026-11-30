@@ -22,6 +22,7 @@ def root():
         "description": settings.service_description,
         "owner": settings.service_owner,
         "docs": "/docs",
+        "rate_limit_per_minute": settings.rate_limit_per_minute,
     }
 
 

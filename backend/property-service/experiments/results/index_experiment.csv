@@ -1,0 +1,4 @@
+phase,n,avg_ms,p50_ms,p95_ms,p99_ms,max_ms,server_query_p50_ms,throughput_rps,error_rate_pct,explain_type,explain_key,explain_rows,explain_extra
+1 with indexes,300,13.82,11.62,19.59,26.17,398.09,5.0,72.2,0.0,index,idx_city_status_price,1,Using where; Using index
+2 indexes dropped,300,13.59,11.71,25.43,32.87,48.86,5.0,73.5,0.0,ALL,,1,Using where
+3 recreated,300,12.43,11.52,18.57,22.74,35.63,5.0,80.2,0.0,range,idx_city_status_price,17,Using where; Using index
