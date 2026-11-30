@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import delete, func, literal, insert as sql_insert, select
+from sqlalchemy import delete, func, literal, insert as sql_insert, select, text
 from sqlalchemy.dialects.mysql import insert
 from sqlalchemy.orm import Session
 
@@ -124,6 +124,22 @@ def acquire_property_lock(session: Session, property_id: int) -> PropertyLock:
     return session.scalars(query).one()
 
 
+def lock_property_availability(session: Session, property_id: int) -> bool:
+    """Share the listing row with readers and exclude Property availability updates."""
+    return session.scalar(text(
+        "SELECT property_id FROM properties WHERE property_id = :property_id FOR SHARE"
+    ), {"property_id": property_id}) is not None
+
+
+def has_host_block(session: Session, property_id: int, check_in: date, check_out: date) -> bool:
+    """Read host blocks at READ COMMITTED while holding the shared listing lock."""
+    return session.scalar(text(
+        "SELECT 1 FROM availability_blocks "
+        "WHERE property_id = :property_id AND source = 'host' "
+        "AND start_date < :check_out AND end_date > :check_in LIMIT 1"
+    ), {"property_id": property_id, "check_in": check_in, "check_out": check_out}) is not None
+
+
 def has_date_conflict(
     session: Session, property_id: int, check_in: date, check_out: date, *, for_update: bool = False,
 ) -> bool:
@@ -159,6 +175,7 @@ def release_nightly_holds(session: Session, reservation_id: UUID) -> None:
 def create_reservation_from_worker(
     session: Session, reservation_id: UUID, *, host_id: int, nightly_price: Decimal,
     cleaning_fee: Decimal, actor_id: str, trace_id: UUID, property_locked: bool = False,
+    night_conflict_for_update: bool = True,
 ) -> Reservation:
     """Finalize the processing record under lock, retaining its UUID and original request."""
     reservation = _require_locked_reservation(session, reservation_id)
@@ -170,7 +187,8 @@ def create_reservation_from_worker(
     if not property_locked:
         acquire_property_lock(session, reservation.property_id)
     if has_date_conflict(
-        session, reservation.property_id, reservation.check_in, reservation.check_out, for_update=True,
+        session, reservation.property_id, reservation.check_in, reservation.check_out,
+        for_update=night_conflict_for_update,
     ):
         raise NightConflict("The property already has an active hold during this stay")
 

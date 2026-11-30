@@ -3,6 +3,7 @@
 import json
 import os
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from threading import Barrier, Event
 from time import monotonic
@@ -11,7 +12,8 @@ from uuid import uuid4
 import pytest
 from kafka import KafkaConsumer
 from kafka.errors import KafkaTimeoutError
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
+from sqlalchemy.exc import OperationalError
 
 from app.config import settings
 from app.database import repository as repo
@@ -54,9 +56,8 @@ class WorkerProperty:
         self.prop = prop
         self.available = available
 
-    def get(self, property_id, *, bearer, trace_id, check_in, check_out):
+    def get(self, property_id, *, bearer, trace_id):
         assert bearer.startswith("Bearer ") and trace_id
-        assert check_in < check_out
         result = self.prop.get(property_id)
         if result:
             return PropertyRecord.model_validate({
@@ -65,11 +66,26 @@ class WorkerProperty:
         return None
 
 
+def insert_property_fixture(session):
+    return session.execute(text(
+        "INSERT INTO properties (host_id, title, description, property_type, address_line1, city, "
+        "state, postal_code, latitude, longitude, capacity, bedrooms, bathrooms, nightly_price) "
+        "VALUES (501, 'Booking fixture', 'Booking fixture', 'house', '1 Test Way', 'San Jose', "
+        "'CA', '95112', 0, 0, 4, 1, 1, 100.00)"
+    )).lastrowid
+
+
 @pytest.fixture
 def delivery(scenario):
+    sessions = get_session_factory()
+    # The worker locks a real Property row even when its HTTP client is mocked.
+    with sessions.begin() as session:
+        scenario.property_id = scenario.property.property_id = insert_property_fixture(session)
+        scenario.host_id = scenario.property.host_id = 501
     yield scenario
-    with get_session_factory().begin() as session:
+    with sessions.begin() as session:
         session.execute(delete(BookingOutbox).where(BookingOutbox.property_id == scenario.property_id))
+        session.execute(text("DELETE FROM properties WHERE property_id=:id"), {"id": scenario.property_id})
 
 
 @pytest.fixture
@@ -213,12 +229,12 @@ def test_parallel_overlapping_requests_and_duplicate_delivery(delivery, worker_e
 
 @mysql
 @pytest.mark.parametrize(("mode", "reason"), [
-    ("blocked", "DATES_UNAVAILABLE"), ("missing", "PROPERTY_NOT_FOUND"), ("capacity", "CAPACITY_EXCEEDED"),
+    ("missing", "PROPERTY_NOT_FOUND"), ("capacity", "CAPACITY_EXCEEDED"),
 ])
 def test_worker_rejections_and_no_holds(delivery, worker_events, mode, reason):
     event = worker_events(guest_count=5 if mode == "capacity" else 2)
     delivery.property.missing = mode == "missing"
-    worker = BookingWorker(get_session_factory(), WorkerProperty(delivery.property, available=mode != "blocked"))
+    worker = BookingWorker(get_session_factory(), WorkerProperty(delivery.property))
     worker(event)
     assert delivery.state({"reservation_id": event.entity.entity_id}) == (Status.REJECTED, 0, 2)
     entry, = outbox_events(delivery.property_id)
@@ -228,7 +244,8 @@ def test_worker_rejections_and_no_holds(delivery, worker_events, mode, reason):
 @mysql
 def test_property_failure_retries_without_sql_side_effects(delivery, worker_events):
     event = worker_events()
-    worker = BookingWorker(get_session_factory(), WorkerProperty(delivery.property, available=None))
+    delivery.property.unavailable = True
+    worker = BookingWorker(get_session_factory(), WorkerProperty(delivery.property))
     with pytest.raises(TransientError):
         worker(event)
     dlq, pauses = [], []
@@ -636,3 +653,232 @@ def test_delayed_request_rejects_past_stay_before_calling_property(delivery, wor
     assert delivery.state(lookup) == (Status.REJECTED, 0, 2)
     row, = outbox_events(delivery.property_id)
     assert row.envelope["payload"]["reason"] == "DATES_UNAVAILABLE"
+
+
+def insert_availability_block(session, event, *, source="host"):
+    session.execute(text(
+        "INSERT INTO availability_blocks (property_id, start_date, end_date, status, source) "
+        "VALUES (:property_id, :check_in, :check_out, :status, :source)"
+    ), {
+        **{field: event.payload[field] for field in ("property_id", "check_in", "check_out")},
+        "status": "blocked" if source == "host" else "held", "source": source,
+    })
+
+
+@mysql
+def test_locked_host_block_overrides_available_property_response(delivery, worker_events):
+    event = worker_events()
+    sessions = get_session_factory()
+    with sessions.begin() as session:
+        insert_availability_block(session, event)
+    BookingWorker(sessions, WorkerProperty(delivery.property, available=True))(event)
+    assert delivery.state({"reservation_id": event.entity.entity_id}) == (Status.REJECTED, 0, 2)
+    row, = outbox_events(delivery.property_id)
+    assert row.envelope["payload"]["reason"] == "DATES_UNAVAILABLE"
+
+
+@mysql
+@pytest.mark.parametrize("available", [False, None])
+def test_locked_sql_allows_stay_with_stale_http_availability(delivery, worker_events, available):
+    event = worker_events()
+    sessions = get_session_factory()
+    with sessions.begin() as session:
+        # A lagging projection may still show a Booking hold already released in Booking.
+        insert_availability_block(session, event, source="booking")
+        insert_availability_block(session, requested(delivery.property_id, start=1, end=2))
+        insert_availability_block(session, requested(delivery.property_id, start=4, end=5))
+    worker = BookingWorker(sessions, WorkerProperty(delivery.property, available=available))
+    worker(event)
+    worker(event)
+    assert delivery.state({"reservation_id": event.entity.entity_id}) == (Status.PENDING_HOST, 2, 2)
+    row, = outbox_events(delivery.property_id)
+    assert row.envelope["payload"]["reservation_id"] == event.entity.entity_id
+
+
+@contextmanager
+def property_writer(sessions):
+    """Stand-in for Sanjana's proposed Property write transaction."""
+    with sessions.begin() as session:
+        session.connection(execution_options={"isolation_level": "READ COMMITTED"})
+        yield session
+
+
+def take_host_write_lock(session, property_id):
+    result = session.execute(text(
+        "UPDATE properties SET availability_version = availability_version + 1 "
+        "WHERE property_id = :property_id AND availability_version = 1"
+    ), {"property_id": property_id})
+    assert result.rowcount == 1
+
+
+def host_nights_conflict(session, event):
+    # Exercise the agreed Property protocol pending integration with its endpoint.
+    return session.scalar(text(
+        "SELECT 1 FROM reservation_nights WHERE property_id = :property_id "
+        "AND night_date >= :check_in AND night_date < :check_out LIMIT 1"
+    ), {field: event.payload[field] for field in ("property_id", "check_in", "check_out")}) is not None
+
+
+@mysql
+@pytest.mark.parametrize("attempt", range(10))
+def test_host_wins_and_booking_uses_current_read_after_waiting(delivery, worker_events, monkeypatch, attempt):
+    event = worker_events()
+    sessions = get_session_factory()
+    booking_at_lock = Event()
+    original = repo.lock_property_availability
+
+    def notify_before_lock(session, property_id):
+        assert not session.scalar(text(
+            "SELECT 1 FROM availability_blocks WHERE property_id=:id"
+        ), {"id": property_id})
+        booking_at_lock.set()
+        return original(session, property_id)
+
+    monkeypatch.setattr(repo, "lock_property_availability", notify_before_lock)
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        with property_writer(sessions) as host:
+            take_host_write_lock(host, delivery.property_id)
+            assert not host_nights_conflict(host, event)
+            future = executor.submit(BookingWorker(sessions, WorkerProperty(delivery.property)), event)
+            assert booking_at_lock.wait(5)
+            insert_availability_block(host, event)
+        future.result(timeout=10)
+    assert delivery.state({"reservation_id": event.entity.entity_id}) == (Status.REJECTED, 0, 2)
+    row, = outbox_events(delivery.property_id)
+    assert row.envelope["payload"]["reason"] == "DATES_UNAVAILABLE"
+
+
+@mysql
+@pytest.mark.parametrize("rollback", [False] * 10 + [True])
+def test_booking_lock_held_until_commit_or_rollback(delivery, worker_events, monkeypatch, rollback):
+    event = worker_events()
+    sessions = get_session_factory()
+    booking_staged = Event()
+    host_at_lock = Event()
+    finish_booking = Event()
+    original = BookingWorker._stage_outcome
+
+    def pause_before_commit(*args):
+        original(*args)
+        booking_staged.set()
+        assert finish_booking.wait(5)
+        if rollback:
+            raise RuntimeError("Abort Booking transaction")
+
+    def try_host_block():
+        with property_writer(sessions) as host:
+            host_at_lock.set()
+            take_host_write_lock(host, delivery.property_id)
+            if host_nights_conflict(host, event):
+                host.rollback()
+                return False
+            insert_availability_block(host, event)
+            return True
+
+    monkeypatch.setattr(BookingWorker, "_stage_outcome", staticmethod(pause_before_commit))
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        booking = executor.submit(BookingWorker(sessions, WorkerProperty(delivery.property)), event)
+        try:
+            assert booking_staged.wait(5)
+            with property_writer(sessions) as host:
+                with pytest.raises(OperationalError) as locked:
+                    host.execute(text(
+                        "SELECT property_id FROM properties WHERE property_id=:id FOR UPDATE NOWAIT"
+                    ), {"id": delivery.property_id})
+                assert locked.value.orig.args[0] == 3572
+            competing_host = executor.submit(try_host_block)
+            assert host_at_lock.wait(5)
+        finally:
+            finish_booking.set()
+        if rollback:
+            with pytest.raises(RuntimeError, match="Abort Booking transaction"):
+                booking.result(timeout=10)
+        else:
+            booking.result(timeout=10)
+        assert competing_host.result(timeout=10) is rollback
+
+    expected = (None, 0, 0) if rollback else (Status.PENDING_HOST, 2, 2)
+    assert delivery.state({"reservation_id": event.entity.entity_id}) == expected
+
+
+@mysql
+@pytest.mark.parametrize("attempt", range(10))
+def test_different_listings_progress_after_both_conflict_reads(delivery, worker_events, monkeypatch, attempt):
+    event = worker_events()
+    sessions = get_session_factory()
+    with sessions.begin() as session:
+        other_property = insert_property_fixture(session)
+    host_event = requested(other_property)
+    reads_complete = Barrier(2)
+    original = repo.has_date_conflict
+
+    def wait_after_night_check(*args, **kwargs):
+        result = original(*args, **kwargs)
+        assert kwargs["for_update"] is False
+        reads_complete.wait(timeout=5)
+        return result
+
+    def write_host_block():
+        with property_writer(sessions) as host:
+            take_host_write_lock(host, other_property)
+            assert not host_nights_conflict(host, host_event)
+            reads_complete.wait(timeout=5)
+            insert_availability_block(host, host_event)
+
+    monkeypatch.setattr(repo, "has_date_conflict", wait_after_night_check)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            booking = executor.submit(BookingWorker(sessions, WorkerProperty(delivery.property)), event)
+            host = executor.submit(write_host_block)
+            booking.result(timeout=10)
+            host.result(timeout=10)
+        assert delivery.state({"reservation_id": event.entity.entity_id}) == (Status.PENDING_HOST, 2, 2)
+        with sessions() as session:
+            assert repo.has_host_block(
+                session, other_property,
+                datetime.fromisoformat(host_event.payload["check_in"]).date(),
+                datetime.fromisoformat(host_event.payload["check_out"]).date(),
+            )
+    finally:
+        with sessions.begin() as session:
+            session.execute(text("DELETE FROM properties WHERE property_id=:id"), {"id": other_property})
+
+
+@mysql
+def test_worker_sets_connection_isolation_before_receipt_and_processing(delivery, worker_events, monkeypatch):
+    event = worker_events()
+    sessions = get_session_factory()
+    with sessions() as session:
+        baseline = session.scalar(text("SELECT @@transaction_isolation"))
+
+    seen = {}
+    for name in ("already_processed", "mark_processed", "lock_property_availability",
+                 "has_host_block", "has_date_conflict", "create_nightly_holds"):
+        original = getattr(repo, name)
+
+        def observe(session, *args, name=name, original=original, **kwargs):
+            assert session.scalar(text("SELECT @@transaction_isolation")) == "READ-COMMITTED"
+            connection = session.connection()
+            seen[name] = (connection, connection.get_transaction())
+            return original(session, *args, **kwargs)
+
+        monkeypatch.setattr(repo, name, observe)
+
+    BookingWorker(sessions, WorkerProperty(delivery.property))(event)
+    assert set(seen) == {"already_processed", "mark_processed", "lock_property_availability",
+                         "has_host_block", "has_date_conflict", "create_nightly_holds"}
+    assert len({value for key, value in seen.items() if key != "already_processed"}) == 1
+    with sessions() as session:
+        assert session.scalar(text("SELECT @@transaction_isolation")) == baseline
+
+
+@mysql
+def test_missing_property_row_cannot_create_hold(delivery, worker_events):
+    event = worker_events()
+    sessions = get_session_factory()
+    with sessions.begin() as session:
+        session.execute(text("DELETE FROM properties WHERE property_id=:id"), {"id": delivery.property_id})
+    BookingWorker(sessions, WorkerProperty(delivery.property))(event)
+    assert delivery.state({"reservation_id": event.entity.entity_id}) == (Status.REJECTED, 0, 2)
+    row, = outbox_events(delivery.property_id)
+    assert row.envelope["payload"]["reason"] == "PROPERTY_NOT_FOUND"
