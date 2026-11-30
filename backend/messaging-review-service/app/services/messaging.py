@@ -51,12 +51,30 @@ def _call_service(url: str, body: dict, authorization: str | None) -> dict:
         ) from exc
 
     if response.status_code >= 400:
-        if response.status_code == 404:
-            raise AppError(404, "RESOURCE_NOT_FOUND", "The requested resource was not found.")
+        try:
+            error = response.json().get("error", {})
+        except ValueError:
+            error = {}
+
+        status_code = response.status_code
+        error_code = error.get("code", "DEPENDENCY_ERROR")
+        error_message = error.get(
+            "message",
+            "The dependent service returned an error.",
+        )
+
+        if (
+            status_code == 403
+            and error_code == "NOT_RESERVATION_PARTY"
+        ):
+            error_code = "THREAD_NOT_ALLOWED"
+            error_message = "You are not allowed to open this thread."
+
         raise AppError(
-            503,
-            "SERVICE_UNAVAILABLE",
-            "A required service returned an error.",
+            status_code,
+            error_code,
+            error_message,
+            fields=error.get("fields"),
         )
 
     return response.json().get("data", {})
@@ -427,9 +445,9 @@ def _publish_message_sent(
     user: CurrentUser,
     is_first_guest_message: bool,
     reply_to_guest_message_at: str | None,
+    property_id: int,
+    trace_id: str | None = None,
 ) -> None:
-    message_timestamp = message["timestamp"].isoformat()
-
     event = new_event(
         "message.sent",
         source_service=settings.service_name,
@@ -437,11 +455,14 @@ def _publish_message_sent(
         entity_type="message",
         entity_id=message["message_id"],
         idempotency_key=f"message.sent:{message['message_id']}",
+        trace_id=trace_id,
         payload={
+            "message_id": message["message_id"],
             "thread_id": message["thread_id"],
+            "property_id": property_id,
             "sender_id": message["sender_id"],
             "receiver_id": message["receiver_id"],
-            "timestamp": message_timestamp,
+            "timestamp": message["timestamp"].isoformat(),
             "is_first_guest_message": is_first_guest_message,
             "reply_to_guest_message_at": reply_to_guest_message_at,
         },
@@ -465,6 +486,7 @@ def send_message(
     payload: SendMessageRequest,
     user: CurrentUser,
     idempotency_key: str,
+    trace_id: str | None = None,
 ) -> tuple[dict, bool]:
     if not payload.message_text.strip():
         raise AppError(
@@ -561,13 +583,20 @@ def send_message(
     }
 
     messages.insert_one(message.copy())
+
+    threads.update_one(
+        {"thread_id": payload.thread_id},
+        {"$inc": {"unread_count": 1}},
+    )
+
     _publish_message_sent(
     message,
     user,
     is_first_guest_message,
     reply_to_guest_message_at,
+    property_id=thread["property_id"],
+    trace_id=trace_id,
 )
-
     return message, True
 
 def mark_messages_read(

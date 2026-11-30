@@ -1,5 +1,11 @@
 from fastapi.testclient import TestClient
 
+from types import SimpleNamespace
+
+from app.schemas.messaging import SendMessageRequest
+from app.services import messaging as messaging_service
+from shared.auth import CurrentUser
+from shared.errors import AppError
 import app.routes.messaging as messaging_route
 from app.main import app
 from shared.auth import create_access_token
@@ -260,7 +266,7 @@ def test_participant_can_send_message(monkeypatch):
     monkeypatch.setattr(
         messaging_route,
         "send_message",
-        lambda payload, user, idempotency_key: (
+        lambda payload, user, idempotency_key, trace_id=None: (
             fake_message,
             True,
         ),
@@ -355,3 +361,153 @@ def test_guest_can_create_review(monkeypatch):
     assert response.status_code == 201
     assert response.json()["data"]["review_id"] == "review-test-123"
     assert response.json()["data"]["rating"] == 5
+
+def test_booking_not_reservation_party_maps_to_thread_not_allowed(monkeypatch):
+    class FakeResponse:
+        status_code = 403
+
+        def json(self):
+            return {
+                "error": {
+                    "code": "NOT_RESERVATION_PARTY",
+                    "message": "You are not part of this reservation.",
+                    "fields": None,
+                }
+            }
+
+    monkeypatch.setattr(
+        messaging_service.httpx,
+        "post",
+        lambda *args, **kwargs: FakeResponse(),
+    )
+
+    with pytest.raises(AppError) as error:
+        messaging_service._call_service(
+            "http://localhost:8121/api/v1/bookings/get",
+            {"reservation_id": "reservation-123"},
+            "Bearer test-token",
+        )
+
+    assert error.value.status_code == 403
+    assert error.value.code == "THREAD_NOT_ALLOWED"
+
+def test_send_message_increments_unread_count(monkeypatch):
+    class FakeCollection:
+        def __init__(self, name):
+            self.name = name
+            self.update_calls = []
+
+        def find_one(self, *args, **kwargs):
+            if self.name == "threads":
+                return {
+                    "thread_id": "thread-test-123",
+                    "property_id": 2001,
+                    "guest_id": 1001,
+                    "host_id": 501,
+                }
+            return None
+
+        def count_documents(self, *args, **kwargs):
+            return 0
+
+        def insert_one(self, *args, **kwargs):
+            return None
+
+        def update_one(self, query, update):
+            self.update_calls.append((query, update))
+
+    threads = FakeCollection("threads")
+    messages = FakeCollection("messages")
+
+    class FakeDatabase:
+        def __getitem__(self, name):
+            return {
+                "threads": threads,
+                "messages": messages,
+            }[name]
+
+    monkeypatch.setattr(
+        messaging_service,
+        "get_mongo_db",
+        lambda: FakeDatabase(),
+    )
+
+    monkeypatch.setattr(
+        messaging_service,
+        "_publish_message_sent",
+        lambda *args, **kwargs: None,
+    )
+
+    user = CurrentUser(
+        user_id="1001",
+        role="guest",
+        actor_id="guest:1001",
+        jti="test-jti",
+        exp=9999999999,
+    )
+
+    payload = SendMessageRequest(
+        thread_id="thread-test-123",
+        message_text="Is parking included?",
+    )
+
+    message, created = messaging_service.send_message(
+        payload=payload,
+        user=user,
+        idempotency_key="test-idempotency-key",
+    )
+
+    assert created is True
+    assert message["receiver_id"] == "host:501"
+    assert threads.update_calls == [
+        (
+            {"thread_id": "thread-test-123"},
+            {"$inc": {"unread_count": 1}},
+        )
+    ]
+
+def test_websocket_receives_new_message(monkeypatch):
+    fake_message = {
+        "message_id": "message-ws-123",
+        "thread_id": "thread-ws-123",
+        "sender_id": "guest:1001",
+        "receiver_id": "host:501",
+        "timestamp": "2026-11-02T18:40:30Z",
+        "message_text": "Hello from the guest",
+        "delivery_status": "sent",
+    }
+
+    monkeypatch.setattr(
+        messaging_route,
+        "send_message",
+        lambda payload, user, idempotency_key, trace_id=None: (
+            fake_message,
+            True,
+        ),
+    )
+
+    host_token = create_access_token(501, "host")
+    guest_token = create_access_token(1001, "guest")
+
+    with client.websocket_connect(
+        f"/api/v1/ws/messages?token={host_token}"
+    ) as websocket:
+        response = client.post(
+            "/api/v1/messages/send",
+            json={
+                "thread_id": "thread-ws-123",
+                "message_text": "Hello from the guest",
+            },
+            headers={
+                "Authorization": f"Bearer {guest_token}",
+                "Idempotency-Key": "ws-test-message-123",
+            },
+        )
+
+        assert response.status_code == 201
+
+        received = websocket.receive_json()
+
+    assert received["message_id"] == "message-ws-123"
+    assert received["receiver_id"] == "host:501"
+    assert received["message_text"] == "Hello from the guest"
