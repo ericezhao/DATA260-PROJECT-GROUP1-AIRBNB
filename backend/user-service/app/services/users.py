@@ -63,7 +63,7 @@ def _commit(db: Session) -> None:
 def guest_full(g: Guest) -> dict:
     return {
         "guest_id": g.guest_id, "first_name": g.first_name, "last_name": g.last_name,
-        "email": g.email, "phone": g.phone, "location": g.location,
+        "email": g.email, "phone": g.phone, "location": g.location, "bio": g.bio,
         "profile_photo_url": g.profile_photo_url, "preferences": g.preferences or {},
         "saved_properties_count": g.saved_properties_count, "booking_count": g.booking_count,
         "profile_created_datetime": _z(g.profile_created_datetime),
@@ -145,7 +145,7 @@ def create_guest(db: Session, pub: Publisher, request: Request, body: GuestCreat
     try:
         guest = repo.add_guest(db, first_name=body.first_name, last_name=body.last_name, email=body.email,
                                password_hash=hash_password(body.password), phone=body.phone,
-                               location=body.location, preferences=prefs)
+                               location=body.location, preferences=prefs, bio=body.bio)
     except IntegrityError:
         db.rollback()
         raise _email_taken() from None
@@ -198,7 +198,7 @@ def update_guest(db: Session, user: CurrentUser, body: GuestUpdate) -> dict:
         if other and other.guest_id != guest.guest_id:
             raise _email_taken()
 
-    for f in ("first_name", "last_name", "email", "phone", "location", "profile_photo_url"):
+    for f in ("first_name", "last_name", "email", "phone", "location", "profile_photo_url", "bio"):
         if f in sent:
             value = getattr(body, f)
             setattr(guest, f, value.strip() if isinstance(value, str) and f != "profile_photo_url" else value)

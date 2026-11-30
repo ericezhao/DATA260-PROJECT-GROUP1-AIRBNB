@@ -244,3 +244,20 @@ def test_profile_photo_errors(client, host):
     big = b"\x89PNG\r\n\x1a\n" + b"\x00" * (5 * 1024 * 1024)
     r = client.post(f"{API}/users/profile-photo", headers=h, files={"file": ("a.png", big, "image/png")})
     assert r.status_code == 413 and r.json()["error"]["code"] == "FILE_TOO_LARGE"
+
+def test_guest_bio(client):
+    # 1. sign up with a bio
+    r = client.post(f"{API}/guests/create", json={**GUEST, "bio": "I love cabins."})
+    assert r.status_code == 201
+    data = r.json()["data"]
+    guest_id = data["guest"]["guest_id"]
+    token = data["access_token"]
+
+    # 2. read the profile back and check the bio was saved
+    r = client.post(f"{API}/guests/get", json={"guest_id": guest_id}, headers=auth(token))
+    assert r.json()["data"]["bio"] == "I love cabins."
+
+    # 3. a bio over 500 characters must be rejected
+    r = client.post(f"{API}/guests/create",
+                    json={**GUEST, "email": "long@example.com", "bio": "x" * 501})
+    assert r.status_code == 422
