@@ -1,0 +1,26 @@
+[
+  {
+    "file": "ingest-t100.jtl",
+    "samples": 10000,
+    "success": 10000,
+    "errors": 0,
+    "duration_s": 14.191,
+    "throughput_per_s": 704.67,
+    "p50_ms": 47.0,
+    "p95_ms": 77.0,
+    "p99_ms": 104.0,
+    "label": "ingest"
+  },
+  {
+    "file": "dashboard-t100.jtl",
+    "samples": 10000,
+    "success": 10000,
+    "errors": 0,
+    "duration_s": 145.164,
+    "throughput_per_s": 68.89,
+    "p50_ms": 1183.0,
+    "p95_ms": 2382.0,
+    "p99_ms": 2437.0,
+    "label": "dashboard"
+  }
+]
