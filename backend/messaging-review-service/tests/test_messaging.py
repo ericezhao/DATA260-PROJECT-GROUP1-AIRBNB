@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from fastapi.testclient import TestClient
 
 from types import SimpleNamespace
@@ -343,7 +345,7 @@ def test_guest_can_create_review(monkeypatch):
     monkeypatch.setattr(
         messaging_route,
         "create_review",
-        lambda payload, user: fake_review,
+        lambda payload, user, trace_id=None: fake_review,
     )
 
     token = create_access_token(1001, "guest")
@@ -511,3 +513,165 @@ def test_websocket_receives_new_message(monkeypatch):
     assert received["message_id"] == "message-ws-123"
     assert received["receiver_id"] == "host:501"
     assert received["message_text"] == "Hello from the guest"
+
+def test_signed_in_user_can_get_review(monkeypatch):
+    fake_review = {
+        "review_id": "507f1f77bcf86cd799439011",
+        "property_id": 1,
+        "guest_name": "Test Guest",
+        "rating": 5,
+        "review_text": "Excellent stay and very clean property.",
+        "created_datetime": "2026-11-30T10:00:00Z",
+        "response_text": None,
+        "responded_datetime": None,
+    }
+
+    monkeypatch.setattr(
+        messaging_route,
+        "get_review",
+        lambda payload, user, authorization: fake_review,
+    )
+
+    token = create_access_token(1001, "guest")
+
+    response = client.post(
+        "/api/v1/reviews/get",
+        json={"review_id": "507f1f77bcf86cd799439011"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["data"]["review_id"] == (
+        "507f1f77bcf86cd799439011"
+    )
+    assert response.json()["data"]["guest_name"] == "Test Guest"
+
+def test_booking_events_manage_review_eligibility(monkeypatch):
+    class FakeEligibility:
+        def __init__(self):
+            self.update_calls = []
+            self.delete_calls = []
+
+        def update_one(self, query, update, upsert=False):
+            self.update_calls.append((query, update, upsert))
+
+        def delete_one(self, query):
+            self.delete_calls.append(query)
+
+    eligibility = FakeEligibility()
+
+    class FakeDatabase:
+        def __getitem__(self, name):
+            assert name == "review_eligibility"
+            return eligibility
+
+    monkeypatch.setattr(
+        messaging_service,
+        "get_mongo_db",
+        lambda: FakeDatabase(),
+    )
+
+    approved_event = SimpleNamespace(
+        event_type="booking.approved",
+        payload={
+            "reservation_id": "reservation-123",
+            "property_id": 1,
+            "guest_id": 1001,
+            "host_id": 501,
+            "check_in": "2026-12-01",
+            "check_out": "2026-12-05",
+        },
+    )
+
+    messaging_service.handle_booking_event(approved_event)
+
+    assert eligibility.update_calls[0][0] == {
+        "reservation_id": "reservation-123"
+    }
+    assert eligibility.update_calls[0][2] is True
+    assert (
+        eligibility.update_calls[0][1]["$set"]["check_out"]
+        == "2026-12-05"
+    )
+
+    cancelled_event = SimpleNamespace(
+        event_type="booking.cancelled",
+        payload={
+            "reservation_id": "reservation-123",
+        },
+    )
+
+    messaging_service.handle_booking_event(cancelled_event)
+
+    assert eligibility.delete_calls == [
+        {"reservation_id": "reservation-123"}
+    ]
+
+
+def test_review_created_event_contains_required_fields(monkeypatch):
+    published = {}
+
+    class FakeProducer:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def publish(self, topic, event, key=None):
+            published["topic"] = topic
+            published["event"] = event
+            published["key"] = key
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(
+        messaging_service,
+        "EnvelopeProducer",
+        FakeProducer,
+    )
+
+    review = {
+        "review_id": "507f1f77bcf86cd799439011",
+        "reservation_id": "reservation-123",
+        "property_id": 2001,
+        "guest_id": 1001,
+        "host_id": 501,
+        "rating": 5,
+        "review_text": "Clean, quiet, and very comfortable stay.",
+        "created_datetime": datetime(
+            2026,
+            11,
+            30,
+            10,
+            0,
+            tzinfo=timezone.utc,
+        ),
+    }
+
+    user = CurrentUser(
+        user_id="1001",
+        role="guest",
+        actor_id="guest:1001",
+        jti="test-jti",
+        exp=9999999999,
+    )
+
+    messaging_service._publish_review_created(
+        review,
+        user,
+        trace_id="review-trace-123",
+    )
+
+    event = published["event"]
+    assert published["topic"] == "review.created"
+    assert published["key"] == "2001"
+    assert event.trace_id == "review-trace-123"
+    assert event.payload == {
+        "review_id": "507f1f77bcf86cd799439011",
+        "reservation_id": "reservation-123",
+        "property_id": 2001,
+        "guest_id": 1001,
+        "host_id": 501,
+        "rating": 5,
+        "review_text": "Clean, quiet, and very comfortable stay.",
+        "created_datetime": "2026-11-30T10:00:00+00:00",
+    }
