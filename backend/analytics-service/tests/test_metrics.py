@@ -91,6 +91,29 @@ def test_funnel_scopes_host_and_counts_completed_stays():
         raise AssertionError("expected NOT_PROPERTY_HOST")
 
 
+def test_cancel_before_check_in_is_not_completed_or_occupied():
+    store = MemoryEventStore()
+    seed_listing(store)
+    put(store, "booking.approved", actor="host:5", entity_type="reservation", entity_id="res-early",
+        payload={"reservation_id": "res-early", "property_id": 2001, "guest_id": 1001, "host_id": 5,
+                 "check_in": "2026-11-14", "check_out": "2026-11-18"},
+        when=NOW - timedelta(days=12))
+    put(store, "booking.cancelled", actor="guest:1001", entity_type="reservation", entity_id="res-early",
+        payload={"reservation_id": "res-early", "property_id": 2001, "guest_id": 1001, "host_id": 5,
+                 "check_in": "2026-11-14", "check_out": "2026-11-18", "cancelled_by": "guest"},
+        when=NOW - timedelta(days=11))
+    put(store, "booking.approved", actor="host:5", entity_type="reservation", entity_id="res-stay",
+        payload={"reservation_id": "res-stay", "property_id": 2001, "guest_id": 1001, "host_id": 5,
+                 "check_in": "2026-11-10", "check_out": "2026-11-12"},
+        when=NOW - timedelta(days=8))
+    funnel = queries.funnel(store, person("host", 5), days=30, property_id=None, now=NOW)
+    counts = {stage["stage"]: stage["count"] for stage in funnel["stages"]}
+    assert counts["approved"] == 2
+    assert counts["completed"] == 1
+    dashboard = queries.host_dashboard(store, person("host", 5), days=30, property_id=None, now=NOW)
+    assert dashboard["occupancy_rate"] == "0.06"
+
+
 def test_guest_dashboard_ignores_other_guests_and_reads_ai_outcome():
     store = MemoryEventStore()
     put(store, "booking.requested", actor="guest:1001", entity_type="reservation", entity_id="res-1",

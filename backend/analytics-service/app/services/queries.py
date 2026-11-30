@@ -17,7 +17,7 @@ TOP_TYPES = {
     "revenue": ["booking.approved"],
     "rating": ["review.created"],
 }
-FUNNEL_TYPES = ["property.viewed", "property.saved", "booking.requested", "booking.approved"]
+FUNNEL_TYPES = ["property.viewed", "property.saved", "booking.requested", "booking.approved", "booking.cancelled"]
 
 
 def utc_now() -> datetime:

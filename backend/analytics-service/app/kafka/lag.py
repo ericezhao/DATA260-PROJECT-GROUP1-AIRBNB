@@ -10,6 +10,39 @@ import logging
 logger = logging.getLogger("analytics.lag")
 
 
+def _end_offsets(consumer, partitions: list) -> dict:
+    """End offsets for the partitions the broker can describe.
+
+    kafka-python's end_offsets raises KeyError for the whole call when any
+    requested partition is missing from the response. Ask again one partition
+    at a time and keep the ones that succeed.
+    """
+    try:
+        return consumer.end_offsets(partitions)
+    except KeyError:
+        logger.warning("end_offsets failed for %s partitions; retrying one by one", len(partitions))
+        found = {}
+        for tp in partitions:
+            try:
+                found.update(consumer.end_offsets([tp]))
+            except KeyError:
+                logger.warning("end_offset unavailable topic=%s partition=%s", getattr(tp, "topic", None), getattr(tp, "partition", None))
+        return found
+
+
+def lag_rows(group_id: str, offsets: dict, end: dict) -> list[dict]:
+    rows = []
+    for tp, meta in offsets.items():
+        committed = getattr(meta, "offset", None)
+        if committed is None or committed < 0:
+            continue
+        high = end.get(tp)
+        if high is None:
+            continue
+        rows.append({"group": group_id, "topic": tp.topic, "lag": max(0, int(high) - int(committed))})
+    return rows
+
+
 def read_consumer_lag(bootstrap_servers: str, timeout_ms: int = 800) -> list[dict]:
     from kafka import KafkaAdminClient, KafkaConsumer
 
@@ -36,13 +69,11 @@ def read_consumer_lag(bootstrap_servers: str, timeout_ms: int = 800) -> list[dic
             offsets = admin.list_consumer_group_offsets(group_id) or {}
             if not offsets:
                 continue
-            end = consumer.end_offsets(list(offsets.keys()))
-            for tp, meta in offsets.items():
-                committed = getattr(meta, "offset", None)
-                if committed is None or committed < 0:
-                    continue
-                high = end.get(tp, committed)
-                rows.append({"group": group_id, "topic": tp.topic, "lag": max(0, int(high) - int(committed))})
+            # end_offsets raises KeyError when the broker omits a partition
+            # (deleted topic, unknown leader). One missing partition must not
+            # drop lag for the partitions that did answer.
+            end = _end_offsets(consumer, list(offsets.keys()))
+            rows.extend(lag_rows(group_id, offsets, end))
         return rows
     finally:
         if consumer is not None:

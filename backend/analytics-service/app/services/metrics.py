@@ -245,9 +245,39 @@ def top_properties(
     return {"metric": metric, "days": days, "items": items}
 
 
+def cancelled_before_check_in(events: list[dict]) -> set[str]:
+    """Reservations cancelled on a date earlier than check_in.
+
+    A later booking.cancelled does not undo an approval that already became a stay.
+    The check-in date is taken from the cancellation when present, otherwise from
+    the matching booking.approved event.
+    """
+    check_ins: dict[str, date] = {}
+    for event in events:
+        if event.get("event_type") not in ("booking.approved", "booking.cancelled"):
+            continue
+        rid = reservation_id(event)
+        day = parse_day(_payload(event).get("check_in"))
+        if rid and day and rid not in check_ins:
+            check_ins[rid] = day
+    dropped: set[str] = set()
+    for event in events:
+        if event.get("event_type") != "booking.cancelled":
+            continue
+        rid = reservation_id(event)
+        ts = event.get("timestamp")
+        if not rid or not isinstance(ts, datetime):
+            continue
+        check_in = parse_day(_payload(event).get("check_in")) or check_ins.get(rid)
+        if check_in is not None and ts.astimezone(timezone.utc).date() < check_in:
+            dropped.add(rid)
+    return dropped
+
+
 def funnel(events: list[dict], *, days: int, property_ids: Optional[set[str]] = None, today: Optional[date] = None) -> dict:
     counts = {"viewed": 0, "saved": 0, "requested": 0, "approved": 0, "completed": 0}
     today = today or datetime.now(timezone.utc).date()
+    dropped = cancelled_before_check_in(events)
     for event in events:
         pid = property_id(event)
         if property_ids is not None and pid not in property_ids:
@@ -261,6 +291,8 @@ def funnel(events: list[dict], *, days: int, property_ids: Optional[set[str]] = 
             counts["requested"] += 1
         elif kind == "booking.approved":
             counts["approved"] += 1
+            if reservation_id(event) in dropped:
+                continue
             check_out = parse_day(_payload(event).get("check_out"))
             if check_out is not None and check_out <= today:
                 counts["completed"] += 1
@@ -482,10 +514,11 @@ def host_dashboard(
             except InvalidOperation:
                 pass
     booking_prices = pending_totals(scoped)
+    dropped = cancelled_before_check_in(scoped)
     available = 0
     booked_dates: dict[str, set[date]] = defaultdict(set)
     for event in scoped:
-        if event.get("event_type") != "booking.approved":
+        if event.get("event_type") != "booking.approved" or reservation_id(event) in dropped:
             continue
         pid = property_id(event)
         if not pid:
