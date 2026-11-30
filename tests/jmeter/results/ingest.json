@@ -1,0 +1,50 @@
+[
+  {
+    "file": "ingest-t1.jtl",
+    "samples": 25,
+    "success": 25,
+    "errors": 0,
+    "duration_s": 0.099,
+    "throughput_per_s": 252.53,
+    "p50_ms": 3.0,
+    "p95_ms": 4.0,
+    "p99_ms": 17.7,
+    "label": "1"
+  },
+  {
+    "file": "ingest-t5.jtl",
+    "samples": 125,
+    "success": 125,
+    "errors": 0,
+    "duration_s": 0.835,
+    "throughput_per_s": 149.7,
+    "p50_ms": 3.0,
+    "p95_ms": 4.0,
+    "p99_ms": 7.0,
+    "label": "5"
+  },
+  {
+    "file": "ingest-t10.jtl",
+    "samples": 250,
+    "success": 250,
+    "errors": 0,
+    "duration_s": 0.932,
+    "throughput_per_s": 268.24,
+    "p50_ms": 3.0,
+    "p95_ms": 5.0,
+    "p99_ms": 8.0,
+    "label": "10"
+  },
+  {
+    "file": "ingest-t20.jtl",
+    "samples": 500,
+    "success": 500,
+    "errors": 0,
+    "duration_s": 0.987,
+    "throughput_per_s": 506.59,
+    "p50_ms": 4.0,
+    "p95_ms": 6.0,
+    "p99_ms": 17.0,
+    "label": "20"
+  }
+]

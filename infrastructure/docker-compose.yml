@@ -77,7 +77,9 @@ services:
       # EXTERNAL (container 9092) is published on host :9091 and advertised as localhost:9091.
       # INTERNAL (29092) is for containers on g1_net: kafka:29092.
       KAFKA_LISTENERS: EXTERNAL://0.0.0.0:9092,INTERNAL://0.0.0.0:29092,CONTROLLER://0.0.0.0:9093
-      KAFKA_ADVERTISED_LISTENERS: EXTERNAL://localhost:${KAFKA_HOST_PORT:-9091},INTERNAL://kafka:29092
+      # 127.0.0.1, not localhost: the host port is bound to IPv4 only. On macOS,
+      # localhost resolves to ::1 first and the Python client then cannot join a group.
+      KAFKA_ADVERTISED_LISTENERS: EXTERNAL://127.0.0.1:${KAFKA_HOST_PORT:-9091},INTERNAL://kafka:29092
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
       KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
