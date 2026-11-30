@@ -1,5 +1,6 @@
-"""Consume booking.requested and commit reservations, holds and outcome events."""
+"""Run the Booking request worker or either deletion consumer group."""
 
+import argparse
 import logging
 from datetime import datetime, timezone
 from uuid import UUID
@@ -12,11 +13,13 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.config import settings
 from app.database import repository as repo
 from app.database.connection import get_mysql_engine, get_session_factory
+from app.kafka.deletion import DeletionWorker
 from app.kafka.process import stop_on_signal
 from app.kafka.topics import BOOKING_WORKER_GROUP
 from app.models.reservations import Reservation
 from app.schemas.reservations import BookingPriceBreakdown, BookingRequestBody, EntityId
 from app.services.booking_events import stage_booking_event
+from app.services.deletion import GUEST_REASON, PROPERTY_REASON, cancel_for_deletion, lock_request_fences
 from app.services.pricing import night_count
 from app.services.request_intents import is_authorized
 from app.services.property_client import PropertyClient, PropertyRecord, get_property_client
@@ -25,7 +28,7 @@ from shared.auth import create_access_token
 from shared.errors import AppError
 from shared.kafka.consumer import PermanentError, TransientError, run_consumer
 from shared.kafka.envelope import EventEnvelope, new_event
-from shared.kafka.topics import BOOKING_PENDING, BOOKING_REJECTED, BOOKING_REQUESTED
+from shared.kafka.topics import BOOKING_PENDING, BOOKING_REJECTED, BOOKING_REQUESTED, GUEST_DELETED, PROPERTY_DELETED
 
 CONSUMER_GROUP = BOOKING_WORKER_GROUP
 ACTOR = "service:booking-worker"
@@ -94,6 +97,7 @@ class BookingWorker:
         self, session: Session, event: EventEnvelope, request: RequestedBooking,
         trace_id: UUID,
     ) -> None:
+        guest_fence, property_fence = lock_request_fences(session, request.guest_id, request.property_id)
         booking = BookingRequestBody.model_validate(
             request.model_dump(exclude={"reservation_id", "guest_id"}),
         )
@@ -114,15 +118,28 @@ class BookingWorker:
                 return
             trace_id = UUID(reservation.trace_id)
 
+        if guest_fence.deleted_at is not None or property_fence.deleted_at is not None:
+            cancel_for_deletion(
+                session, reservation, trace_id=trace_id, host_id=property_fence.host_id,
+                reason=GUEST_REASON if guest_fence.deleted_at is not None else PROPERTY_REASON,
+            )
+            return
+
         # Use the same reservation → property lock order as status mutations.
         repo.acquire_property_lock(session, request.property_id)
-        prop = self.properties.get(
-            request.property_id, bearer=f"Bearer {create_access_token('booking-worker', 'service')}",
-            trace_id=event.trace_id, check_in=request.check_in, check_out=request.check_out,
-        )
-        if prop is not None and prop.status == "active" and prop.available_for_dates is None:
-            raise TransientError("Property did not provide availability for the requested stay")
-        reason = self._rejection_reason(request, prop)
+        # Property rejects dated lookups after check-in. A delayed request
+        # has a definitive unavailable outcome, even if Property is offline.
+        prop = None
+        if request.check_in < datetime.now(timezone.utc).date():
+            reason = "DATES_UNAVAILABLE"
+        else:
+            prop = self.properties.get(
+                request.property_id, bearer=f"Bearer {create_access_token('booking-worker', 'service')}",
+                trace_id=event.trace_id, check_in=request.check_in, check_out=request.check_out,
+            )
+            if prop is not None and prop.status == "active" and prop.available_for_dates is None:
+                raise TransientError("Property did not provide availability for the requested stay")
+            reason = self._rejection_reason(request, prop)
         if reason is None:
             try:
                 with session.begin_nested():
@@ -152,7 +169,7 @@ class BookingWorker:
             return "PROPERTY_NOT_FOUND"
         if request.guest_count > prop.capacity:
             return "CAPACITY_EXCEEDED"
-        if not prop.available_for_dates or request.check_in < datetime.now(timezone.utc).date():
+        if not prop.available_for_dates:
             return "DATES_UNAVAILABLE"
         return None
 
@@ -185,6 +202,9 @@ class BookingWorker:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("consumer", choices=("requests", GUEST_DELETED, PROPERTY_DELETED), nargs="?", default="requests")
+    consumer = parser.parse_args().consumer
     logging.basicConfig(level=logging.INFO)
     if not settings.jwt_secret:
         raise RuntimeError("Set JWT_SECRET before starting the Booking worker.")
@@ -192,13 +212,23 @@ def main() -> None:
     required = {
         "reservations", "reservation_nights", "reservation_status_history",
         "property_locks", "booking_processed_events", "booking_outbox", "booking_request_intents",
+        "booking_deletion_fences",
     }
     missing = required.difference(schema.get_table_names())
     if missing:
         raise RuntimeError(f"Apply Booking migrations before starting the worker. Missing: {', '.join(sorted(missing))}")
+    if not any(column["name"] == "host_id" for column in schema.get_columns("booking_request_intents")):
+        raise RuntimeError("Apply Booking migration 07 to add the authorization receipt host snapshot.")
+    if consumer == "requests":
+        topic, group = BOOKING_REQUESTED, CONSUMER_GROUP
+        handler = BookingWorker(get_session_factory(), get_property_client())
+    else:
+        topic = consumer
+        group = "booking-guest-cleanup" if topic == GUEST_DELETED else "booking-property-cleanup"
+        handler = DeletionWorker(get_session_factory())
     run_consumer(
-        [BOOKING_REQUESTED], CONSUMER_GROUP, BookingWorker(get_session_factory(), get_property_client()),
-        bootstrap_servers=settings.kafka_bootstrap_servers, client_id=CONSUMER_GROUP, stop_event=stop_on_signal(),
+        [topic], group, handler, bootstrap_servers=settings.kafka_bootstrap_servers,
+        client_id=group, stop_event=stop_on_signal(),
     )
 
 

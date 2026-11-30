@@ -13,6 +13,7 @@ from sqlalchemy import delete, func, select
 from app.database import repository as repo
 from app.database.connection import get_session_factory
 from app.main import app
+from app.models.deletion import DeletionFence
 from app.models.request_intent import BookingRequestIntent
 from app.models.reservations import IdempotencyKey, PropertyLock, Reservation, ReservationNight, StatusHistory
 from app.schemas.reservations import BookingRequest
@@ -247,6 +248,7 @@ def scenario(api, monkeypatch):
         session.execute(delete(PropertyLock).where(PropertyLock.property_id == test.property_id))
         session.execute(delete(IdempotencyKey).where(IdempotencyKey.idempotency_key.in_(test.keys)))
         session.execute(delete(BookingRequestIntent).where(BookingRequestIntent.property_id == test.property_id))
+        session.execute(delete(DeletionFence).where(DeletionFence.entity_id.in_((test.guest_id, test.property_id))))
 
 
 @mysql
@@ -498,3 +500,39 @@ def test_request_preserves_supplied_ai_trace(scenario):
     assert response.status_code == 202
     assert response.json()["data"]["trace_id"] == trace_id
     assert scenario.publisher.events[0][0].trace_id == trace_id
+
+
+@mysql
+@pytest.mark.parametrize("status", list(Status))
+def test_messaging_reservation_lookup_contract(scenario, status):
+    """Messaging forwards the caller JWT and a UUID, without a mutation header."""
+    if status == Status.PROCESSING:
+        reply = scenario.post("request", booking_body(scenario.property_id))
+        assert reply.status_code == 202
+        lookup = {"reservation_id": reply.json()["data"]["reservation_id"]}
+    elif status == Status.REJECTED:
+        identifier, trace_id = uuid4(), uuid4()
+        with get_session_factory().begin() as session:
+            row = repo.create_processing_request(
+                session, identifier, BookingRequest.model_validate(booking_body(scenario.property_id)),
+                guest_id=scenario.guest_id, actor_id=f"guest:{scenario.guest_id}", trace_id=trace_id,
+            )
+            row.host_id = scenario.host_id
+            repo.change_reservation_status(
+                session, identifier, status, actor_id="service:booking-worker", trace_id=trace_id,
+                reason="DATES_UNAVAILABLE",
+            )
+        lookup = {"reservation_id": str(identifier)}
+    else:
+        lookup = scenario.seed(target=status)
+
+    for role in ("guest", "host"):
+        response = scenario.post("get", lookup, role=role)
+        assert response.status_code == 200, response.text
+        data = response.json()["data"]
+        assert data["reservation_id"] == lookup["reservation_id"]
+        assert data["property"]["property_id"] == scenario.property_id
+        assert data["guest_id"] == scenario.guest_id
+        assert data["host_id"] == scenario.host_id
+        assert data["status"] == status.value
+        assert scenario.post("get", lookup, role=role, other=True).status_code == 403

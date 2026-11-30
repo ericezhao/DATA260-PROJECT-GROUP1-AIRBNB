@@ -1,9 +1,9 @@
 """Direct, authenticated Property Service access."""
 
-from typing import Annotated, Protocol
+from typing import Annotated, Literal, Protocol
 
 import httpx
-from pydantic import AliasPath, BaseModel, Field, ValidationError
+from pydantic import AliasPath, BaseModel, Field, StrictBool, ValidationError
 
 from app.config import settings
 from app.schemas.reservations import BookingAmount, Currency, EntityId, StayDate
@@ -15,11 +15,11 @@ class PropertyRecord(BaseModel):
     host_id: EntityId = Field(validation_alias=AliasPath("host", "host_id"))
     title: str
     capacity: Annotated[int, Field(strict=True, ge=1)]
-    status: str
+    status: Literal["draft", "active", "inactive", "deleted"]
     nightly_price: BookingAmount
     cleaning_fee: BookingAmount
     currency: Currency
-    available_for_dates: bool | None = None
+    available_for_dates: StrictBool | None = None
 
 
 class PropertyClient(Protocol):

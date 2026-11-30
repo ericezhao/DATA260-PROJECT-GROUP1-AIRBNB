@@ -285,8 +285,22 @@ def _processing_requests():
     )
 
 
-def get_processing_request(session: Session, reservation_id: UUID) -> dict | None:
-    query = _processing_requests().where(
+def list_accepted_processing_requests(session: Session, kind: str, entity_id: int) -> list[dict]:
+    processing = IdempotencyKey.response_body["processing"]
+    owner = processing["guest_id"] if kind == "guest" else processing["property"]["property_id"]
+    records = session.scalars(_processing_requests().where(owner.as_integer() == entity_id))
+    return sorted(
+        (record.response_body["processing"] for record in records), key=lambda item: item["reservation_id"],
+    )
+
+
+def get_processing_request(
+    session: Session, reservation_id: UUID, *, include_materialized: bool = False,
+) -> dict | None:
+    query = (
+        select(IdempotencyKey).where(IdempotencyKey.http_status == 202)
+        if include_materialized else _processing_requests()
+    ).where(
         IdempotencyKey.response_body["processing"]["reservation_id"].as_string() == str(reservation_id),
     )
     record = session.scalar(query)

@@ -17,6 +17,7 @@ ALLOWED = {
     (None, Status.PROCESSING),
     (Status.PROCESSING, Status.PENDING_HOST),
     (Status.PROCESSING, Status.REJECTED),
+    (Status.PROCESSING, Status.CANCELLED),
     (Status.PENDING_HOST, Status.APPROVED),
     (Status.PENDING_HOST, Status.DECLINED),
     (Status.PENDING_HOST, Status.EXPIRED),

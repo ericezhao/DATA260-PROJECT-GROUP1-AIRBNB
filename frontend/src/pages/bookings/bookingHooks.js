@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { getToken } from '../../services/api.js'
-import { bookingError, socketAddress } from './bookingClient.js'
+import { bookingError, propertySocketAddress, socketAddress } from './bookingClient.js'
 import { sessionRole } from './bookingDomain.js'
 import { connectBooking } from './bookingLive.js'
 
@@ -69,4 +69,34 @@ export function useBookingQuery(key, load, revision = 0) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, revision])
   return key && result.key === key ? result : { data: null, error: null, loading: Boolean(key) }
+}
+
+// The Property event can precede the database commit and cache invalidation.
+// Refresh the authorized REST view shortly after a push; polling reconciles missed pushes.
+export function usePropertyAvailabilityRevision(propertyId, token) {
+  const [revision, setRevision] = useState(0)
+  useEffect(() => {
+    if (!propertyId || !token) return
+    let timer
+    function requestRefresh() {
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        if (getToken() === token) setRevision((value) => value + 1)
+      }, 500)
+    }
+    const stop = connectBooking({
+      token, readToken: getToken, address: (jwt) => propertySocketAddress(propertyId, jwt),
+      onState: () => {}, onRefresh: requestRefresh, onEvent: requestRefresh,
+      accepts: (event) => event.type === 'availability_changed' && event.property_id === propertyId
+        && Number.isSafeInteger(event.availability_version),
+      stopCodes: [4401, 4404],
+    })
+    const poll = setInterval(requestRefresh, 30000)
+    return () => {
+      stop()
+      clearTimeout(timer)
+      clearInterval(poll)
+    }
+  }, [propertyId, token])
+  return revision
 }

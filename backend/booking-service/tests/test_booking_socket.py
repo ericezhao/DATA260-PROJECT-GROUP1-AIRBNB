@@ -196,3 +196,42 @@ def test_revoked_connection_rechecks_denylist_before_sending(socket_app, monkeyp
         with pytest.raises(WebSocketDisconnect) as closed:
             connection.receive_json()
         assert closed.value.code == 4401
+
+
+def test_deleted_property_cancellation_reaches_only_parties_and_deduplicates(socket_app, monkeypatch):
+    monkeypatch.setattr(booking_socket, "get_property_client", lambda: SimpleNamespace(get=lambda *_a, **_k: None))
+    monkeypatch.setattr(booking_socket, "_former_owner", lambda property_id: 51 if property_id == 7 else None)
+    cancellation = event(
+        "booking.cancelled", previous_status="processing", cancellation_reason="property_deleted",
+    )
+    next_cancellation = event(
+        "booking.cancelled", previous_status="pending_host", cancellation_reason="property_deleted",
+    )
+    with (
+        socket_app.websocket_connect(url(101)) as guest,
+        socket_app.websocket_connect(url(51, "host")) as host,
+        socket_app.websocket_connect(url(52, "host")) as other_host,
+    ):
+        wait_for_clients(socket_app, 3)
+        wrong_listing = event(
+            "booking.cancelled", property_id=8, host=51,
+            previous_status="pending_host", cancellation_reason="property_deleted",
+        )
+        send(socket_app, wrong_listing)
+        send(socket_app, cancellation)
+        send(socket_app, cancellation)
+        send(socket_app, next_cancellation)
+        assert guest.receive_json()["reservation_id"] == wrong_listing.entity.entity_id
+        for socket in (guest, host):
+            first, second = socket.receive_json(), socket.receive_json()
+            assert first["reservation_id"] == cancellation.entity.entity_id
+            assert first["reason"] == "property_deleted"
+            assert second["reservation_id"] == next_cancellation.entity.entity_id
+        # Authenticate the unrelated host's socket delivery via a distinct sentinel.
+        monkeypatch.setattr(booking_socket, "_former_owner", lambda property_id: 52 if property_id == 8 else None)
+        sentinel = event(
+            "booking.cancelled", guest=102, property_id=8, host=52,
+            previous_status="pending_host", cancellation_reason="property_deleted",
+        )
+        send(socket_app, sentinel)
+        assert other_host.receive_json()["reservation_id"] == sentinel.entity.entity_id

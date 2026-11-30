@@ -135,7 +135,11 @@ body:has(.booking-shell) .navbar .brand { color: #f5f5f1; }
 .bk-notice { margin-top: 1rem; border: 1px solid #414141; background: var(--bk-base); color: var(--bk-text); padding: .8rem .9rem; border-radius: .6rem; }
 .bk-notice--error { border-color: #9f5557; color: #ffcccd; background: #2d191a; }
 .bk-search { margin-top: 2.5rem; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); border: 1px solid #363636; border-radius: 1rem; overflow: hidden; background: var(--bk-base); }
-.bk-search-art { min-height: 390px; position: relative; }
+.bk-search-art {
+  min-height: 390px;
+  position: relative;
+  background: radial-gradient(ellipse at 28% 76%, #761519, transparent 70%), linear-gradient(145deg, #250e11, #171717);
+}
 .bk-search-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .bk-search-art span { position: absolute; bottom: 1rem; left: 1rem; background: #141414; color: #e1e1df; padding: .2rem .55rem; border-radius: 1rem; font-size: .75rem; }
 .bk-search-content { padding: clamp(1.25rem, 4vw, 3.25rem); display: flex; flex-direction: column; justify-content: center; align-items: start; gap: 1rem; }

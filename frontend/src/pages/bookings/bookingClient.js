@@ -33,13 +33,14 @@ export async function loadProperty(propertyId, signal, dates = {}) {
 export function propertyImages(propertyRecord, allowBundled = false) {
   const candidates = propertyRecord.photos ?? propertyRecord.images
   if (!Array.isArray(candidates)) return []
-  return candidates.flatMap((entry) => {
+  const position = (item) => Number.isInteger(item?.position) ? item.position : Number.MAX_SAFE_INTEGER
+  return [...candidates].sort((left, right) => position(left) - position(right)).flatMap((entry, index) => {
     const value = typeof entry === 'string' ? entry : entry?.url ?? entry?.photo_url
     if (typeof value !== 'string') return []
     try {
       const resolved = new URL(value, allowBundled ? window.location.origin : API_URLS.properties)
       return ['http:', 'https:'].includes(resolved.protocol)
-        ? [{ src: resolved.href, alt: entry?.alt || propertyRecord.title }] : []
+        ? [{ src: resolved.href, alt: entry?.alt || `${propertyRecord.title || 'Property'} — photo ${index + 1}` }] : []
     } catch { return [] }
   })
 }
@@ -61,6 +62,15 @@ export function socketAddress(token) {
   const url = new URL(configured || '/ws/bookings', API_URLS.bookings || window.location.origin)
   if (!configured) url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
   if (!['ws:', 'wss:'].includes(url.protocol)) throw new Error('Invalid Booking WebSocket address')
+  url.searchParams.set('token', token)
+  return url.href
+}
+
+
+export function propertySocketAddress(propertyId, token) {
+  if (!API_URLS.properties) throw new Error('Property address is missing')
+  const url = new URL(`/ws/properties/${propertyId}/availability`, API_URLS.properties)
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
   url.searchParams.set('token', token)
   return url.href
 }

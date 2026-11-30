@@ -16,7 +16,7 @@ class ReservationStatus(StrEnum):
 _TRANSITIONS = {
     None: frozenset({ReservationStatus.PROCESSING}),
     ReservationStatus.PROCESSING: frozenset({
-        ReservationStatus.PENDING_HOST, ReservationStatus.REJECTED,
+        ReservationStatus.PENDING_HOST, ReservationStatus.REJECTED, ReservationStatus.CANCELLED,
     }),
     ReservationStatus.PENDING_HOST: frozenset({
         ReservationStatus.APPROVED, ReservationStatus.DECLINED,
@@ -41,11 +41,12 @@ def is_terminal(status: ReservationStatus) -> bool:
 
 
 def can_cancel(status: ReservationStatus) -> bool:
-    return ReservationStatus.CANCELLED in _TRANSITIONS.get(status, ())
+    return status in _HOLDING_STATUSES
 
 
 def validate_cancellation(status: ReservationStatus) -> None:
-    validate_transition(status, ReservationStatus.CANCELLED)
+    if not can_cancel(status):
+        raise InvalidStatusTransition(f"Invalid manual cancellation from {status}")
 
 
 def holds_nights(status: ReservationStatus) -> bool:

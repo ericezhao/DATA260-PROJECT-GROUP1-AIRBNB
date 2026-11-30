@@ -18,6 +18,7 @@ class BookingRequestIntent(Base):
 
     reservation_id: Mapped[str] = mapped_column(String(36), primary_key=True)
     property_id: Mapped[int] = mapped_column(BigInteger)
+    host_id: Mapped[int | None] = mapped_column(BigInteger)
     request_digest: Mapped[str] = mapped_column(CHAR(64))
     trace_id: Mapped[str] = mapped_column(String(36))
     prepared_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))

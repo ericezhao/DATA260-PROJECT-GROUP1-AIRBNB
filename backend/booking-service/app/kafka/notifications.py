@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from collections import OrderedDict
 from dataclasses import dataclass
 from threading import Event
 from uuid import UUID
@@ -10,6 +11,7 @@ from kafka import KafkaConsumer
 from kafka.errors import KafkaError
 
 from app.config import settings
+from app.services.deletion import ACTOR, GUEST_REASON, PROPERTY_REASON
 from shared.kafka.envelope import EnvelopeValidationError, decode_event
 
 logger = logging.getLogger(__name__)
@@ -29,6 +31,7 @@ class Notification:
     host_id: int | None
     property_id: int
     message: dict
+    event_id: str
 
 
 def notification(topic: str, raw: bytes) -> Notification:
@@ -50,7 +53,11 @@ def notification(topic: str, raw: bytes) -> Notification:
         raise ValueError("Invalid Booking reason")
     if topic == "booking.cancelled":
         previous = payload.get("previous_status")
-        if previous not in {"pending_host", "approved"}:
+        processing_cleanup = (
+            previous == "processing" and event.source_service == "booking-worker"
+            and event.actor_id == ACTOR and reason in {GUEST_REASON, PROPERTY_REASON}
+        )
+        if previous not in {"pending_host", "approved"} and not processing_cleanup:
             raise ValueError("Invalid cancellation transition")
         if reason == "hold_expired" and event.actor_id in {"service:booking-worker", "system:booking-worker"}:
             if previous != "pending_host":
@@ -60,12 +67,13 @@ def notification(topic: str, raw: bytes) -> Notification:
         "type": "reservation_status", "reservation_id": reservation_id, "status": status,
         "previous_status": previous, "reason": reason, "trace_id": event.trace_id,
         "event_timestamp": event.timestamp.isoformat().replace("+00:00", "Z"),
-    })
+    }, event.event_id)
 
 
 class NotificationHub:
     def __init__(self):
         self.clients: dict[asyncio.Queue, tuple[str, int]] = {}
+        self.recent_cancellations: OrderedDict[str, None] = OrderedDict()
         self.task = None
         self.stop = Event()
 
@@ -81,6 +89,12 @@ class NotificationHub:
         self.clients.pop(queue, None)
 
     def deliver(self, event: Notification) -> None:
+        if event.message["status"] == "cancelled":
+            if event.event_id in self.recent_cancellations:
+                return
+            self.recent_cancellations[event.event_id] = None
+            if len(self.recent_cancellations) > 4096:
+                self.recent_cancellations.popitem(last=False)
         for queue, (role, user_id) in list(self.clients.items()):
             # Rejected events omit host_id by contract. The socket verifies live
             # property ownership before forwarding any host notification.

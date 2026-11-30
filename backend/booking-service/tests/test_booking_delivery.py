@@ -609,3 +609,18 @@ def test_dispatcher_restart_after_real_ack_reuses_exact_envelope(delivery):
             consumer.close()
     finally:
         producer.close()
+
+
+@mysql
+def test_delayed_request_rejects_past_stay_before_calling_property(delivery, worker_events):
+    event = worker_events(start=-3, end=-1)
+
+    class Unreachable:
+        def get(self, *_args, **_kwargs):
+            pytest.fail("Property detail rejects past dated lookups")
+
+    BookingWorker(get_session_factory(), Unreachable())(event)
+    lookup = {"reservation_id": event.entity.entity_id}
+    assert delivery.state(lookup) == (Status.REJECTED, 0, 2)
+    row, = outbox_events(delivery.property_id)
+    assert row.envelope["payload"]["reason"] == "DATES_UNAVAILABLE"

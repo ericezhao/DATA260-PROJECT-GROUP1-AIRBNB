@@ -6,6 +6,10 @@ import { Modal, Notice, Pager, PriceBreakdown, StatusBadge } from './BookingComp
 import { useBookingQuery } from './bookingHooks.js'
 
 const SCOPES = { upcoming: 'Upcoming', past: 'Past', cancelled: 'Cancelled', all: 'All trips' }
+const CANCELLATION_REASONS = {
+  guest_account_deleted: 'The guest account was deleted.',
+  property_deleted: 'The property was deleted.',
+}
 const HOST_FILTERS = {
   pending: ['pending_host'], approved: ['approved'],
   closed: ['declined', 'cancelled', 'expired', 'rejected'], all: undefined,
@@ -113,7 +117,10 @@ export function HostDashboard({ revision, onDetails, onAction, propertyId, onPro
   const [filter, setFilter] = useState('pending')
   const [page, setPage] = useState(1)
   const [input, setInput] = useState('')
-  const owned = useBookingQuery('owned-properties', (signal) => property('byHost', { page: 1, page_size: 100 }, { signal }))
+  const owned = useBookingQuery('owned-properties', (signal) =>
+    property('byHost', { page: 1, page_size: 100 }, { signal }), revision)
+  const listed = owned.data?.items || []
+  const selectedUnlisted = propertyId && !listed.some((item) => item.property_id === propertyId)
   const result = useBookingQuery(propertyId && `host:${propertyId}:${filter}:${page}`, (signal) => booking('byProperty', {
     property_id: propertyId, status: HOST_FILTERS[filter], page, page_size: 12,
   }, { signal }), revision)
@@ -124,10 +131,11 @@ export function HostDashboard({ revision, onDetails, onAction, propertyId, onPro
   return <section className="bk-workspace">
     <div className="bk-workspace-heading"><h1>Host reservations</h1><p>Review requests and manage stays at your properties.</p></div>
     <div className="bk-card bk-host-picker">
-      {owned.data?.items?.length > 0 ? <label className="bk-field">Your properties
+      {listed.length > 0 ? <label className="bk-field">Your properties
         <select value={propertyId || ''} onChange={(event) => choose(event.target.value)}>
           <option value="">Select a property</option>
-          {owned.data.items.map((item) => <option key={item.property_id} value={item.property_id}>{item.title}</option>)}
+          {selectedUnlisted && <option value={propertyId}>Property {propertyId}</option>}
+          {listed.map((item) => <option key={item.property_id} value={item.property_id}>{item.title}</option>)}
         </select>
       </label> : <form onSubmit={(event) => { event.preventDefault(); choose(input) }}>
         <label className="bk-field">Property ID
@@ -159,6 +167,7 @@ export function ReservationDetails({ id, accepted, revision, liveEvent, host, on
   const item = result.data
   const status = item?.status ?? (accepted?.reservation_id === id ? accepted.status : null)
   const eventMatches = liveEvent?.reservation_id === id && liveEvent.status === status
+  const cancellationReason = item?.cancellation_reason
   return <section className="bk-workspace">
     <button type="button" className="bk-back" onClick={onBack}>← Back</button>
     <div className="bk-workspace-heading bk-details-heading">
@@ -183,7 +192,9 @@ export function ReservationDetails({ id, accepted, revision, liveEvent, host, on
           {item.host_id && <div><dt>Host ID</dt><dd>{item.host_id}</dd></div>}
           <div><dt>Requested</dt><dd>{timestamp(item.booking_datetime)}</dd></div>
           {item.guest_message && <div><dt>Guest message</dt><dd>{item.guest_message}</dd></div>}
-          {item.cancellation_reason && <div><dt>Cancellation reason</dt><dd>{item.cancellation_reason}</dd></div>}
+          {cancellationReason && <div><dt>Cancellation reason</dt><dd>
+            {Object.hasOwn(CANCELLATION_REASONS, cancellationReason) ? CANCELLATION_REASONS[cancellationReason] : cancellationReason}
+          </dd></div>}
         </dl>
         <div className="bk-actions">
           {host && status === 'pending_host' && <>

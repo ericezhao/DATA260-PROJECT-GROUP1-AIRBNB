@@ -1,8 +1,14 @@
 import { statusLabel } from './bookingDomain.js'
 
+function isBookingStatus(event) {
+  return event.type === 'reservation_status' && typeof event.reservation_id === 'string'
+    && Object.hasOwn(statusLabel, event.status)
+}
+
 export function connectBooking({
   token, readToken, address, onState, onRefresh, onEvent,
   Socket = WebSocket, schedule = setTimeout, cancel = clearTimeout,
+  accepts = isBookingStatus, stopCodes = [4401],
 }) {
   let socket
   let timer
@@ -36,13 +42,12 @@ export function connectBooking({
       if (!active()) return
       try {
         const event = JSON.parse(incoming.data)
-        if (event.type === 'reservation_status' && typeof event.reservation_id === 'string'
-            && Object.hasOwn(statusLabel, event.status)) onEvent(event)
+        if (event && accepts(event)) onEvent(event)
       } catch { /* An unreadable notification does not change reservation state. */ }
     }
     socket.onclose = ({ code }) => {
       if (!active()) return
-      if (code === 4401) { onState('unauthorized'); return }
+      if (stopCodes.includes(code)) { onState('unauthorized'); return }
       retry()
     }
   }

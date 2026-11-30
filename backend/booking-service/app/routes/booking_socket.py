@@ -9,11 +9,18 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from starlette.concurrency import run_in_threadpool
 
 from app.config import settings
+from app.database.connection import get_session_factory
+from app.services.deletion import deleted_property_owner
 from app.services.property_client import get_property_client
 from shared.auth import WS_CLOSE_UNAUTHORIZED, jwt_auth, ws_user_from_token
 from shared.errors import AppError
 
 router = APIRouter()
+
+
+def _former_owner(property_id: int) -> int | None:
+    with get_session_factory()() as session:
+        return deleted_property_owner(session, property_id)
 
 
 class BookingSocketLogFilter(logging.Filter):
@@ -82,7 +89,12 @@ async def booking_socket(socket: WebSocket) -> None:
                         )
                     except AppError:
                         continue
-                    if prop is None or prop.host_id != identifier:
+                    if prop is None:
+                        # A soft-deleted listing is absent from Property's read API.
+                        if (event.message["status"] != "cancelled" or event.host_id != identifier
+                                or await run_in_threadpool(_former_owner, event.property_id) != identifier):
+                            continue
+                    elif prop.host_id != identifier:
                         continue
                 if user.exp <= time.time():
                     await socket.close(code=WS_CLOSE_UNAUTHORIZED)

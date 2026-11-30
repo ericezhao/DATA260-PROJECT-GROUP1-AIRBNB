@@ -98,14 +98,20 @@ test('missing live property reports an error with no silent demo fallback', asyn
 
 test('guest reserve retry is idempotent and live states are read from Booking', async ({ page }) => {
   await session(page, 'guest')
-  let socket, state = 'processing'
+  let socket, availabilitySocket, state = 'processing', held = false
+  let observedHold = 0
   const writes = []
   await page.routeWebSocket('**/ws/bookings?**', (route) => { socket = route })
+  await page.routeWebSocket(/\/ws\/properties\/2001\/availability\?/, (route) => { availabilitySocket = route })
   await mock(page, async (action, body, headers) => {
-    if (action === 'availability') return { data: { unavailable_ranges: [
-      { start_date: addDays(today, 1), end_date: start },
-    ] } }
-    if (action === 'get' && body.property_id) return { data: listing }
+    if (action === 'availability') {
+      if (held) observedHold++
+      return { data: { unavailable_ranges: [
+        { start_date: addDays(today, 1), end_date: start },
+        ...(held ? [{ start_date: start, end_date: end }] : []),
+      ] } }
+    }
+    if (action === 'get' && body.property_id) return { data: { ...listing, available_for_dates: !held } }
     if (action === 'request') {
       expect(body).toEqual({ property_id: 2001, check_in: start, check_out: end, guest_count: 2, guest_message: null })
       writes.push(headers['idempotency-key'])
@@ -131,6 +137,14 @@ test('guest reserve retry is idempotent and live states are read from Booking', 
   await page.getByRole('button', { name: 'Reserve', exact: true }).dblclick()
   await expect(page.getByRole('alert')).toHaveText(/temporarily unavailable/)
   expect(writes).toHaveLength(1)
+  held = true
+  availabilitySocket.send(JSON.stringify({ type: 'availability_changed', property_id: 2001, availability_version: 2 }))
+  await expect.poll(() => observedHold).toBeGreaterThan(0)
+  await page.getByRole('button', { name: /^Check-in/ }).click()
+  const heldDate = page.locator(`[data-day="${start}"]`)
+  if (!(await heldDate.count())) await page.getByRole('button', { name: 'Next month' }).click()
+  await expect(heldDate).toHaveAttribute('aria-disabled', 'true')
+  await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Reserve', exact: true }).click()
   await expect(page.getByText('Request received.', { exact: false })).toBeVisible()
   expect(writes).toHaveLength(2)
@@ -209,3 +223,111 @@ for (const [verb, status] of [['approve', 'pending_host'], ['decline', 'pending_
     await expect(page.getByRole('button', { name: 'My trips', exact: true })).toHaveCount(0)
   })
 }
+
+
+test('live-shaped listing uses Property media and dated availability without an availability route', async ({ page }) => {
+  await session(page, 'guest')
+  await page.routeWebSocket('**/ws/bookings?**', () => {})
+  const media = []
+  let writes = 0
+  await page.route('**/media/properties/2001/*.jpg', async (route) => {
+    media.push(new URL(route.request().url()))
+    await route.fulfill({
+      contentType: 'image/png',
+      body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64'),
+    })
+  })
+  await mock(page, (action, body) => {
+    if (action === 'availability') return { status: 404, error: { code: 'NOT_FOUND' } }
+    if (action === 'request') writes++
+    return { data: { ...listing, available_for_dates: body.check_in ? false : undefined,
+      photos: [{ position: 2, url: '/media/properties/2001/2.jpg' }, { position: 1, url: '/media/properties/2001/1.jpg' }],
+    } }
+  })
+  await page.goto('/bookings?property_id=2001')
+  await expect(page.locator('.bk-gallery img').first()).toHaveAttribute('src', /\/media\/properties\/2001\/1\.jpg$/)
+  await expect.poll(() => media.map((url) => url.pathname).sort()).toEqual([
+    '/media/properties/2001/1.jpg', '/media/properties/2001/2.jpg',
+  ])
+  expect(media.every((url) => url.port === '8111')).toBe(true)
+  await selectDates(page)
+  await expect(page.getByRole('alert')).toHaveText('These nights are unavailable. Choose different dates.')
+  await expect(page.getByRole('button', { name: 'Reserve', exact: true })).toBeDisabled()
+  expect(writes).toBe(0)
+})
+
+
+test('Property WebSocket changes refresh the open calendar and mark blocked nights', async ({ page }) => {
+  await session(page, 'guest')
+  await page.routeWebSocket('**/ws/bookings?**', () => {})
+  let socket, reads = 0, blocked = false
+  await page.routeWebSocket(/\/ws\/properties\/2001\/availability\?/, (route) => { socket = route })
+  await mock(page, (action) => {
+    if (action === 'availability') {
+      reads++
+      return { data: { availability_version: blocked ? 2 : 1, unavailable_ranges: blocked
+        ? [{ start_date: start, end_date: end }] : [] } }
+    }
+    return { data: listing }
+  })
+  await page.goto('/bookings?property_id=2001')
+  await expect(page.getByRole('heading', { name: 'Coast House' })).toBeVisible()
+  await expect.poll(() => reads).toBeGreaterThan(0)
+  await expect.poll(() => Boolean(socket)).toBe(true)
+  await page.getByRole('button', { name: /^Check-in/ }).click()
+  const day = page.locator(`[data-day="${start}"]`)
+  if (!(await day.count())) await page.getByRole('button', { name: 'Next month' }).click()
+  await expect(day).not.toHaveAttribute('aria-disabled', 'true')
+  blocked = true
+  socket.send(JSON.stringify({ type: 'availability_changed', property_id: 2001, availability_version: 2 }))
+  await expect(day).toHaveAttribute('aria-disabled', 'true')
+})
+
+test('property deletion refreshes the host dashboard and cancellation details', async ({ page }) => {
+  await session(page, 'host')
+  const otherListing = { ...listing, property_id: 2002, title: 'Second listing' }
+  let socket
+  let deleted = false
+  await page.routeWebSocket('**/ws/bookings?**', (route) => { socket = route })
+  await mock(page, (action, body) => {
+    if (action === 'byHost') return { data: pageOf(deleted ? [otherListing] : [listing, otherListing]) }
+    if (action === 'byProperty') {
+      expect(body.property_id).toBe(2001)
+      const status = deleted ? 'cancelled' : 'pending_host'
+      return { data: pageOf(body.status.includes(status) ? [{ ...item, status }] : []) }
+    }
+    expect(action).toBe('get')
+    return { data: { ...item, status: 'cancelled', cancellation_reason: 'property_deleted',
+      status_history: [{ status: 'cancelled', at: new Date().toISOString(), actor_id: 'service:booking-worker' }] } }
+  })
+  await page.goto('/bookings?view=host&property_id=2001')
+  await expect(page.getByRole('heading', { name: 'Jordan' })).toBeVisible()
+  await expect(page.getByText('Live updates')).toBeVisible()
+  deleted = true
+  socket.send(JSON.stringify({
+    type: 'reservation_status', reservation_id: reservation, status: 'cancelled',
+    previous_status: 'pending_host', reason: 'property_deleted', trace_id: trace,
+  }))
+  await expect(page.getByRole('option', { name: 'Property 2001' })).toHaveCount(1)
+  await expect(page.getByLabel('Your properties')).toHaveValue('2001')
+  await expect(page.getByText('No reservations in this view')).toBeVisible()
+  await page.getByRole('button', { name: 'Closed', exact: true }).click()
+  await page.getByRole('button', { name: 'View details' }).click()
+  await expect(page.getByText('The property was deleted.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0)
+})
+
+test('logged-out navigation and demo booking work without local JPEGs', async ({ page }) => {
+  await page.route('**/booking-demo/*.jpg', (route) => route.fulfill({ status: 404 }))
+  await page.goto('/bookings')
+  await expect(page.getByRole('heading', { name: 'Find your next stay.' })).toBeVisible()
+  await expect(page.locator('.bk-search-art img')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Preview a demo stay' }).click()
+  await expect(page.getByText('No photos available for this listing.')).toBeVisible()
+  await selectDates(page)
+  await page.getByRole('button', { name: 'Preview reservation' }).click()
+  await expect(page.getByText('Estimate preview only.', { exact: false })).toBeVisible()
+  await page.goto('/bookings?property_id=2001')
+  await expect(page.getByRole('heading', { name: 'Sign in to continue' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Open account page' })).toHaveAttribute('href', '/users')
+})

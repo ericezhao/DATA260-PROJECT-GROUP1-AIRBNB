@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { newIdempotencyKey } from '../../services/api.js'
 import { booking, bookingError, loadProperty, property, propertyImages } from './bookingClient.js'
 import { addDays, createActionKey, displayMoney, estimate, nightsBetween, todayKey, validateStay } from './bookingDomain.js'
 import { DateRangePicker, Gallery, GuestSelector, Notice, PriceBreakdown } from './BookingComponents.jsx'
-import { useBookingQuery } from './bookingHooks.js'
+import { useBookingQuery, usePropertyAvailabilityRevision } from './bookingHooks.js'
 
 function BookingCard({ listing, demo, role, token, onAccepted }) {
   const [dates, setDates] = useState([])
@@ -16,10 +16,22 @@ function BookingCard({ listing, demo, role, token, onAccepted }) {
   const action = useRef(createActionKey(newIdempotencyKey))
   const [checkIn, checkOut] = dates
   const today = todayKey()
+  const availabilityRevision = usePropertyAvailabilityRevision(demo ? null : listing.property_id, token)
   const availability = useBookingQuery(!demo && token && `${listing.property_id}:${today}`, (signal) =>
-    property('availability', { property_id: listing.property_id, start_date: today, end_date: addDays(today, 365) }, { signal }))
+    property('availability', { property_id: listing.property_id, start_date: today, end_date: addDays(today, 365) }, { signal }),
+  availabilityRevision)
   const blocked = Array.isArray(availability.data?.unavailable_ranges) ? availability.data.unavailable_ranges : []
   const nights = nightsBetween(checkIn, checkOut)
+  // Some Property deployments only support availability via a dated detail lookup.
+  const selected = { check_in: checkIn, check_out: checkOut }
+  const body = { property_id: listing.property_id, ...selected, guest_count: guests, guest_message: message.trim() || null }
+  const dateSelection = !demo && token && checkIn >= today && nights >= 1 && nights <= 30
+  const selectedAvailability = useBookingQuery(
+    dateSelection && `stay:${listing.property_id}:${checkIn}:${checkOut}`,
+    (signal) => loadProperty(listing.property_id, signal, selected), availabilityRevision,
+  )
+  const unavailable = selectedAvailability.data?.available_for_dates === false
+  const attempted = !demo && action.current.existing(body)
   const price = estimate(listing.nightly_price, listing.cleaning_fee, nights)
   function updateDates(start, end) {
     setDates([start, end])
@@ -29,17 +41,17 @@ function BookingCard({ listing, demo, role, token, onAccepted }) {
   async function reserve(event) {
     event.preventDefault()
     if (guard.current) return
-    const invalid = validateStay({ checkIn, checkOut, guests, capacity: listing.capacity, blocked })
-    if (invalid) { setError(invalid); return }
+    if (!attempted) {
+      const invalid = validateStay({ checkIn, checkOut, guests, capacity: listing.capacity, blocked })
+      if (invalid) { setError(invalid); return }
+    }
     setError('')
     if (demo) { setPreviewed(true); return }
-    if (role !== 'guest' || listing.status !== 'active') return
+    if (role !== 'guest' || (!attempted && listing.status !== 'active')) return
     guard.current = true
     setBusy(true)
-    const selected = { check_in: checkIn, check_out: checkOut }
-    const body = { property_id: listing.property_id, ...selected, guest_count: guests, guest_message: message.trim() || null }
     try {
-      let attempt = action.current.existing(body)
+      let attempt = attempted
       if (!attempt) {
         const verified = await loadProperty(listing.property_id, undefined, selected)
         if (verified.status !== 'active' || verified.capacity < guests) {
@@ -74,10 +86,12 @@ function BookingCard({ listing, demo, role, token, onAccepted }) {
       </label>}
       {price ? <PriceBreakdown {...price} nightly={listing.nightly_price} nights={nights} estimate />
         : <p className="bk-price-placeholder">Select dates to see your estimated total.</p>}
+      {unavailable && !attempted && <Notice error>These nights are unavailable. Choose different dates.</Notice>}
+      {selectedAvailability.loading && <p className="bk-card-hint" role="status">Checking selected dates…</p>}
       {error && <Notice error>{error}</Notice>}
       {previewed && <Notice>Estimate preview only. Demo stays cannot be reserved.</Notice>}
       <button className="bk-primary bk-reserve-button" type="submit"
-        disabled={busy || (!demo && (role !== 'guest' || listing.status !== 'active'))}>
+        disabled={busy || (!demo && (role !== 'guest' || (!attempted && (listing.status !== 'active' || unavailable))))}>
         {busy ? 'Checking availability…' : demo ? 'Preview reservation' : 'Reserve'}
       </button>
       <p className="bk-card-foot">{demo ? 'Demo prices and photos are illustrative.'

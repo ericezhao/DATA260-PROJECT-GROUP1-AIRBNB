@@ -19,20 +19,24 @@ def _digest(event: EventEnvelope) -> str:
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
-def prepare_request(sessions: sessionmaker, event: EventEnvelope) -> EventEnvelope:
+def prepare_request(
+    sessions: sessionmaker, event: EventEnvelope, *, host_id: int | None = None,
+) -> EventEnvelope:
     """Commit before the broker send, separately from the HTTP processing record."""
     reservation_id = event.entity.entity_id
     digest = _digest(event)
     table = BookingRequestIntent.__table__
     with sessions.begin() as session:
         statement = insert(table).values(
-            reservation_id=reservation_id, property_id=event.payload["property_id"], request_digest=digest,
+            reservation_id=reservation_id, property_id=event.payload["property_id"], request_digest=digest, host_id=host_id,
             trace_id=event.trace_id, prepared_at=event.timestamp.astimezone(timezone.utc).replace(tzinfo=None),
         )
         session.execute(statement.on_duplicate_key_update(reservation_id=table.c.reservation_id))
         receipt = session.get(BookingRequestIntent, reservation_id)
         if receipt.request_digest != digest:
             raise ValueError("Request identity is already bound to a different command")
+        if receipt.host_id is None:
+            receipt.host_id = host_id
         return event.model_copy(update={
             "trace_id": receipt.trace_id, "timestamp": receipt.prepared_at.replace(tzinfo=timezone.utc),
         })

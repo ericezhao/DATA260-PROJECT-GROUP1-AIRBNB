@@ -21,10 +21,13 @@ from app.schemas.booking_api import (
 )
 from app.schemas.reservations import BookingPriceBreakdown, BookingRequestBody, ReservationDetails
 from app.services.booking_events import BookingPublisher
+from app.services.deletion import deleted_property_owner, guest_is_deleted, lock_request_fences
 from app.services.pricing import night_count
 from app.services.request_intents import prepare_request
 from app.services.property_client import PropertyClient, PropertyRecord
-from app.services.status import InvalidStatusTransition, ReservationStatus as Status, validate_transition
+from app.services.status import (
+    InvalidStatusTransition, ReservationStatus as Status, validate_cancellation, validate_transition,
+)
 from shared.auth import CurrentUser
 from shared.errors import AppError
 from shared.errors.errors import get_trace_id
@@ -140,6 +143,12 @@ class BookingService:
                 # The committed worker result proves an earlier Kafka acceptance.
                 return 202, AcceptedBooking(reservation_id=reservation_id, trace_id=completed.trace_id), None
 
+            guest_fence, property_fence = lock_request_fences(session, self.actor_number, body.property_id)
+            if guest_fence.deleted_at is not None:
+                raise AppError(403, "GUEST_ACCOUNT_DELETED", "The guest account was deleted.")
+            if property_fence.deleted_at is not None:
+                raise AppError(404, "PROPERTY_NOT_FOUND", "Active property not found.")
+
             try:
                 if body.check_in < _today():
                     raise ValueError("check_in must be today or later")
@@ -158,7 +167,7 @@ class BookingService:
                 trace_id=str(self._trace_uuid()), payload={
                     **body.model_dump(mode="json"), "reservation_id": str(reservation_id), "guest_id": self.actor_number,
                 },
-            ))
+            ), host_id=prop.host_id)
             trace_id = UUID(event.trace_id)
             processing = ProcessingBooking(
                 reservation_id=reservation_id, property=PropertySummary(property_id=prop.property_id, title=prop.title),
@@ -187,9 +196,15 @@ class BookingService:
                     ],
                 )
 
-            prop = self._party(row.guest_id, row.host_id, row.property_id)
+            former_owner = (
+                self.user.role == "host" and self.actor_number == row.host_id
+                and deleted_property_owner(session, row.property_id) == self.actor_number
+            )
+            prop = None if former_owner else self._party(row.guest_id, row.host_id, row.property_id)
             title = prop.title if prop else self._title(row.property_id)
             details = ReservationDetails.model_validate(row)
+            if guest_is_deleted(session, row.guest_id):
+                details.guest_message = None
             price = None
             if details.total is not None:
                 price = BookingPriceBreakdown(
@@ -211,8 +226,12 @@ class BookingService:
             )
 
     def by_property(self, body: PropertyFilter):
-        self._host_owns(body.property_id, forbidden_code="NOT_PROPERTY_HOST", missing_is_not_found=True)
         with self.sessions() as session:
+            former_owner = deleted_property_owner(session, body.property_id)
+            if former_owner is None:
+                self._host_owns(body.property_id, forbidden_code="NOT_PROPERTY_HOST", missing_is_not_found=True)
+            elif former_owner != self.actor_number:
+                raise AppError(403, "NOT_PROPERTY_HOST", "The caller does not own this property.")
             rows, total = repo.list_property_reservations(
                 session, body.property_id, host_id=self.actor_number, statuses=body.status, date_from=body.date_from,
                 date_to=body.date_to, page=body.page, page_size=body.page_size, by_check_in=True,
@@ -275,7 +294,10 @@ class BookingService:
                 raise AppError(409, "INVALID_STATUS_TRANSITION", "The reservation changed. Refresh before trying again.")
             previous = row.status
             try:
-                validate_transition(previous, target)
+                if target == Status.CANCELLED:
+                    validate_cancellation(previous)
+                else:
+                    validate_transition(previous, target)
             except InvalidStatusTransition as exc:
                 raise AppError(409, "INVALID_STATUS_TRANSITION", "Reservation cannot transition to the requested status.") from exc
             if target in {Status.APPROVED, Status.DECLINED} and repo.host_deadline_due(

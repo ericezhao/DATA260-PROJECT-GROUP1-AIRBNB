@@ -15,8 +15,13 @@ function propertyNumber(value) {
 
 function StaySearch({ onSearch, onPreview }) {
   const [property, setProperty] = useState('')
+  const [photo, setPhoto] = useState('loading')
   return <section className="bk-search">
-    <div className="bk-search-art"><img src="/booking-demo/stillwater-1.jpg" alt="" /><span>Demo photography</span></div>
+    <div className="bk-search-art" aria-hidden="true">
+      {photo !== 'missing' && <img src="/booking-demo/stillwater-1.jpg" alt="" hidden={photo !== 'loaded'}
+        onLoad={() => setPhoto('loaded')} onError={() => setPhoto('missing')} />}
+      {photo === 'loaded' && <span>Demo photography</span>}
+    </div>
     <div className="bk-search-content">
       <h1>Find your next stay.</h1>
       <p>Open a property by ID to explore the listing and check dates.</p>
