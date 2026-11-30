@@ -71,11 +71,14 @@ class BookingWorker:
         request, trace_id = _validate(event)
         try:
             with self.sessions() as session:
+                session.connection(execution_options={"isolation_level": "READ COMMITTED"})
                 if repo.already_processed(session, CONSUMER_GROUP, event.idempotency_key):
                     return
                 if not is_authorized(session, event):
                     raise PermanentError("Booking request has no matching authorization receipt")
             with self.sessions.begin() as session:
+                # Set isolation on the connection before the savepoint or any SQL.
+                session.connection(execution_options={"isolation_level": "READ COMMITTED"})
                 try:
                     with session.begin_nested():
                         repo.mark_processed(session, CONSUMER_GROUP, event.idempotency_key)
@@ -125,20 +128,23 @@ class BookingWorker:
             )
             return
 
-        # Use the same reservation → property lock order as status mutations.
+        # The outer transaction keeps both locks through hold insertion and commit.
         repo.acquire_property_lock(session, request.property_id)
-        # Property rejects dated lookups after check-in. A delayed request
-        # has a definitive unavailable outcome, even if Property is offline.
+        listing_exists = repo.lock_property_availability(session, request.property_id)
         prop = None
         if request.check_in < datetime.now(timezone.utc).date():
             reason = "DATES_UNAVAILABLE"
+        elif not listing_exists:
+            reason = "PROPERTY_NOT_FOUND"
+        elif repo.has_host_block(session, request.property_id, request.check_in, request.check_out):
+            reason = "DATES_UNAVAILABLE"
         else:
+            # Fetch listing metadata only. A dated response may reflect a stale
+            # Property projection. Host blocks and Booking holds are read in SQL.
             prop = self.properties.get(
                 request.property_id, bearer=f"Bearer {create_access_token('booking-worker', 'service')}",
-                trace_id=event.trace_id, check_in=request.check_in, check_out=request.check_out,
+                trace_id=event.trace_id,
             )
-            if prop is not None and prop.status == "active" and prop.available_for_dates is None:
-                raise TransientError("Property did not provide availability for the requested stay")
             reason = self._rejection_reason(request, prop)
         if reason is None:
             try:
@@ -147,6 +153,7 @@ class BookingWorker:
                         session, request.reservation_id, host_id=prop.host_id,
                         nightly_price=prop.nightly_price, cleaning_fee=prop.cleaning_fee,
                         actor_id=ACTOR, trace_id=trace_id, property_locked=True,
+                        night_conflict_for_update=False,
                     )
             except repo.NightConflict:
                 reason = "DATES_UNAVAILABLE"
@@ -169,8 +176,6 @@ class BookingWorker:
             return "PROPERTY_NOT_FOUND"
         if request.guest_count > prop.capacity:
             return "CAPACITY_EXCEEDED"
-        if not prop.available_for_dates:
-            return "DATES_UNAVAILABLE"
         return None
 
     @staticmethod
@@ -214,6 +219,8 @@ def main() -> None:
         "property_locks", "booking_processed_events", "booking_outbox", "booking_request_intents",
         "booking_deletion_fences",
     }
+    if consumer == "requests":
+        required.update(("properties", "availability_blocks"))
     missing = required.difference(schema.get_table_names())
     if missing:
         raise RuntimeError(f"Apply Booking migrations before starting the worker. Missing: {', '.join(sorted(missing))}")
