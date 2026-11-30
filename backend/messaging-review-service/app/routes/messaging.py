@@ -61,6 +61,14 @@ class MessageConnectionManager:
         if not connections:
             self.connections.pop(actor_id, None)
 
+    async def send_to_user(self, actor_id: str, message: dict):
+        connections = list(self.connections.get(actor_id, set()))
+
+        for websocket in connections:
+            try:
+                await websocket.send_json(message)
+            except Exception:
+                await self.disconnect(actor_id, websocket)
 
 connection_manager = MessageConnectionManager()
 
@@ -152,7 +160,7 @@ def get_messages(
     return ok(messages, request)
 
 @message_router.post("/send")
-def create_message(
+async def create_message(
     payload: SendMessageRequest,
     request: Request,
     response: Response,
@@ -163,9 +171,16 @@ def create_message(
     user: CurrentUser = Depends(require_role("guest", "host")),
 ):
     message, created = send_message(
-        payload=payload,
-        user=user,
-        idempotency_key=idempotency_key,
+    payload=payload,
+    user=user,
+    idempotency_key=idempotency_key,
+    trace_id=request.headers.get("x-trace-id"),
+)
+
+    if created:
+        await connection_manager.send_to_user(
+            message["receiver_id"],
+            message,
     )
 
     response.status_code = 201 if created else 200

@@ -1,0 +1,7 @@
+step,availability_version,status,code,fields
+host reads calendar,66,,,
+"booking.pending published (reservation 889c69b9, 2027-05-08..2027-05-11)",,,,
+worker applied it: held block mirrored,67,,,
+host writes with the stale version,,409,AVAILABILITY_VERSION_CONFLICT,{'current_version': 67}
+"host re-reads, tries to block over the held nights",,409,OVERLAPS_RESERVATION,
+host retries a non-overlapping block,68,200,,
