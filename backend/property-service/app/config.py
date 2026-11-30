@@ -25,7 +25,9 @@ class Settings(InfraSettings):
 
     # user-service base URL, used for host name / verification_status in /properties/get.
     user_service_url: str = Field(default="http://localhost:8101", validation_alias="USER_SERVICE_URL")
-    user_service_timeout_s: float = 2.0
+    user_service_timeout_s: float = 1.0
+    # A failed host lookup is not retried for this long (a hung user-service would slow every detail read).
+    host_lookup_failure_ttl_s: float = 30.0
 
     # Photo pool served under /media/properties/... (env PROPERTY_MEDIA_POOL).
     media_pool_dir: str = Field(default=str(SERVICE_DIR / "media" / "pool"), validation_alias="PROPERTY_MEDIA_POOL")

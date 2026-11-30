@@ -10,6 +10,8 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.cache.invalidation import flush_on_startup
+from app.cache.redis_cache import get_cache
 from app.config import settings
 from app.realtime.hub import hub
 from app.realtime.notifier import Notifier
@@ -20,6 +22,8 @@ from shared.errors import register_exception_handlers
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     hub.loop = asyncio.get_running_loop()
+    # Entries left from before this start (e.g. writes made while Redis was down) must not be served.
+    flush_on_startup(_app.dependency_overrides.get(get_cache, get_cache)())
     notifier = Notifier()
     if settings.ws_notifier:
         notifier.start()

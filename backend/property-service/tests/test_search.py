@@ -192,7 +192,7 @@ def test_cached_is_default_miss_then_hit_key_and_ttl(client, world, redis_fake):
     assert r1.json()["data"]["search_meta"]["strategy"] == "cached"
     assert (r1.json()["data"]["search_meta"]["cache"], r2.json()["data"]["search_meta"]["cache"]) == ("MISS", "HIT")
     [key] = [k for k in redis_fake.store if k.startswith("search:")]
-    assert re.fullmatch(r"search:0:[0-9a-f]{64}", key) and redis_fake.ttl[key] == 300
+    assert re.fullmatch(r"search:1:[0-9a-f]{64}", key) and redis_fake.ttl[key] == 300
     d1, d2 = r1.json()["data"], r2.json()["data"]
     d1.pop("search_meta"), d2.pop("search_meta")
     assert d1 == d2
@@ -242,6 +242,7 @@ def test_redis_down_bypass_200(client, world, redis_fake):
 
 def test_indexed_and_fulltext_do_not_touch_redis(client, world, redis_fake):
     city, _ = world
+    redis_fake.calls.clear()                    # ignore the startup flush
     for s in ("indexed", "fulltext"):
         r = search(client, city, search_strategy=s)
         assert r.headers["X-Cache"] == "BYPASS"

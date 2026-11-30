@@ -33,6 +33,13 @@ Schema diagram, indexes, cache design, conflict policy and sample rows: [`docs/s
 State-changing routes publish their event before committing: if Kafka is down they return 503 `BROKER_UNAVAILABLE`
 and store nothing. Search and byHost report every invalid filter as 422 `INVALID_FILTER`.
 
+**Known limitation (publish before commit):** events are published before the MySQL commit, so Kafka being down stores nothing (503). The reverse gap remains: if the commit itself fails after Kafka accepted the event (MySQL connection lost at commit time), the event is out but the write is not, e.g. a phantom `availability.updated` that makes WebSocket viewers see dates as unavailable that are not blocked, until the next real change. A transactional outbox (write the event to an outbox table in the same transaction, publish it from there afterwards) would close this gap; it is not implemented.
+
+**Cache consistency:** detail and availability reads note the listing's `property_inval:{id}` counter before reading
+MySQL and write Redis only if it is unchanged, so a read racing a write never re-caches the old row. Invalidations
+missed while Redis is down are replayed as soon as it answers again; the API and the worker drop `property:*` and
+`availability:*` and bump `search_epoch` when they start.
+
 **Rate limit (API doc 2.6):** every `/api/v1` route counts against one budget of 100 requests per minute per user
 (keyed by the token's actor, e.g. `guest:1001`; Redis fixed window `ratelimit:{actor}:{minute}`). Over the limit →
 429 `RATE_LIMITED` with `fields.retry_after_seconds`. Requests without a valid token are not counted (they get 401).

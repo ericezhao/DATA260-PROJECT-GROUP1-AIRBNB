@@ -12,6 +12,7 @@ import logging
 import signal
 import threading
 
+from app.cache.invalidation import flush_on_startup
 from app.cache.redis_cache import get_cache
 from app.config import settings
 from app.database.session import session_factory
@@ -25,6 +26,7 @@ from shared.kafka.consumer import run_consumer
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     factory, cache, pub = session_factory(), get_cache(), get_publisher()
+    flush_on_startup(cache)   # same as the API: no entry from before this start survives
     stop = threading.Event()
     signal.signal(signal.SIGINT, lambda *_: stop.set())
     signal.signal(signal.SIGTERM, lambda *_: stop.set())

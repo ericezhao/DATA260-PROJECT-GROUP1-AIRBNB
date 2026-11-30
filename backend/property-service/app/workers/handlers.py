@@ -57,12 +57,12 @@ def _require(p: dict, *names: str) -> None:
 
 
 def _int(value, prefix: Optional[str] = None) -> int:
-    """Accept 1001, "1001" or "guest:1001"."""
+    """Accept 1001, "1001" or "guest:1001". Floats and booleans are wrong types (int(12.9) would be 12)."""
     if isinstance(value, str) and ":" in value:
         role, _, value = value.partition(":")
         if prefix and role != prefix:
             raise PermanentError(f"expected a {prefix} id, got {role}")
-    if isinstance(value, bool):
+    if isinstance(value, (bool, float)):
         raise PermanentError(f"invalid id: {value!r}")
     try:
         return int(value)
@@ -142,6 +142,10 @@ def make_availability_apply(pub: Publisher) -> Callable[[Session, EventEnvelope]
         listing = repo.lock_listing(db, property_id)  # serializes with host updates of this listing
         if listing is None:
             return Outcome(notes=[f"unknown property {property_id}: skipped"])
+        if listing.status == "deleted" and target != "released":
+            logger.info("event_for_deleted_listing_skipped property_id=%s reservation_id=%s event=%s",
+                        property_id, reservation_id, topic)
+            return Outcome(notes=[f"property {property_id} is deleted: {topic} skipped"])
         stored = repo.lock_reservation_state(db, reservation_id)
         if stored is not None and RANK[stored.state] >= RANK[target]:
             logger.info("event_out_of_order_skipped reservation_id=%s event=%s target=%s stored=%s(last %s)",
@@ -215,12 +219,25 @@ def after_commit(cache: PropertyCache, outcome: Optional[Outcome]) -> None:
         invalidate_listing(cache, outcome.property_id)
 
 
+def _duplicate_outcome(group: str, event: EventEnvelope) -> Optional[Outcome]:
+    """Invalidation is idempotent, so a redelivered event invalidates its listing again."""
+    try:
+        property_id = _int(event.payload.get("property_id"))
+    except PermanentError:
+        return None
+    if group == AVAILABILITY_GROUP:
+        return Outcome(property_id=property_id, availability_changed=True)
+    return Outcome(property_id=property_id, listing_changed=True)
+
+
 def make_handler(factory: sessionmaker, group: str, cache: PropertyCache,
                  pub: Optional[Publisher] = None) -> Callable[[EventEnvelope], None]:
     apply = make_availability_apply(pub) if group == AVAILABILITY_GROUP else apply_rating
 
     def handle(event: EventEnvelope) -> None:
         outcome = run_once(factory, group, event, apply)
+        if outcome is None:          # duplicate: the first delivery may have crashed before invalidating Redis
+            outcome = _duplicate_outcome(group, event)
         after_commit(cache, outcome)
         if outcome is not None and outcome.notes:
             logger.info("event_noop group=%s key=%s notes=%s", group, event.idempotency_key, outcome.notes)

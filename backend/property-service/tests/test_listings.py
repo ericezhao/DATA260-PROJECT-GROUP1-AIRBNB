@@ -49,7 +49,7 @@ def test_create_201_shape_event_and_epoch(create, client, publisher, redis_fake)
                                  "property_type": "apartment", "nightly_price": "189.00", "capacity": 4,
                                  "status": "active"}
     assert ev["env"].actor_id == f"host:{TEST_HOST}"
-    assert redis_fake.store["search_epoch"] == "1"
+    assert redis_fake.store["search_epoch"] == "2"          # 1 from the startup flush, +1 here
     got = client.post("/api/v1/properties/get", json={"property_id": d["property_id"]}, headers=H).json()["data"]
     assert got["rating"] is None and got["review_count"] == 0 and got["bathrooms"] == 1.5
     assert got["photos"] == [{"position": 1, "url": f"/media/properties/{d['property_id']}/1.jpg"},

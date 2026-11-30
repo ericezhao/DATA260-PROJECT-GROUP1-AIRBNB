@@ -64,16 +64,16 @@ def read(db: Session, cache: PropertyCache, user: CurrentUser, property_id: int,
     _window_check(start, end)
     key = availability_key(property_id, f"{start.isoformat()}_{end.isoformat()}")
     try:
-        cached = cache.get_json(key)
+        cached, counter = cache.get_json_and_counter(key, property_id)    # counter noted before MySQL is read
         status = HIT if cached is not None else MISS
     except CacheUnavailable:
-        cached, status = None, BYPASS
+        cached, counter, status = None, None, BYPASS
     if cached is None:
         cached = _load_window(db, property_id, start, end)
         if cached is None:
             raise property_not_found()
         if status == MISS:
-            safe(cache.set_json, key, cached, settings.availability_cache_ttl_s)
+            safe(cache.set_json_if_unchanged, key, cached, settings.availability_cache_ttl_s, property_id, counter)
     owner = is_owner(user, cached["host_id"])
     if cached["status"] in HIDDEN_STATUSES and not owner:
         raise property_not_found()

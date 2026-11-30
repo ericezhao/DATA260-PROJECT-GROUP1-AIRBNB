@@ -16,17 +16,25 @@ function datesIn(start, end) {
   return out
 }
 
-function useLiveAvailability(propertyId, onMessage) {
+function useLiveAvailability(propertyId, onMessage, onReconnect) {
   const [connected, setConnected] = useState(false)
   const handler = useRef(onMessage)
   handler.current = onMessage
+  const reconnected = useRef(onReconnect)
+  reconnected.current = onReconnect
   useEffect(() => {
     let ws = null
     let stopped = false
     let retry = null
+    let openedBefore = false
     const open = () => {
       ws = new WebSocket(availabilitySocketUrl(propertyId))
-      ws.onopen = () => setConnected(true)
+      ws.onopen = () => {
+        setConnected(true)
+        // Changes made while the socket was down were pushed to nobody: reload them.
+        if (openedBefore) reconnected.current?.()
+        openedBefore = true
+      }
       ws.onmessage = (e) => {
         const receivedAt = Date.now()
         try {
@@ -84,7 +92,7 @@ function Detail() {
     })
     setLive({ latencyMs: Math.max(0, receivedAt - Date.parse(msg.event_timestamp)), at: new Date(receivedAt) })
     loadDetail()
-  })
+  }, () => { loadAvailability(); loadDetail() })
 
   const setDates = (ci, co) => {
     const next = new URLSearchParams(sp)

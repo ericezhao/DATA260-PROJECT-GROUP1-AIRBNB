@@ -323,3 +323,37 @@ def test_skipped_event_does_not_touch_other_reservations(avail, make_property, e
     avail(booking("booking.pending", pid, r1, ci=D(30), co=D(32)))
     run_sequence(avail, pid, r2, "booking.cancelled", "booking.pending")
     assert [(b[0], b[2]) for b in blocks(engine, pid)] == [("held", r1)] and version(engine, pid) == 2
+
+
+# ---------- wrong id types and deleted listings ----------
+
+@pytest.mark.parametrize("field,bad", [("property_id", 0.9), ("property_id", True), ("guest_id", 0.5),
+                                       ("guest_id", False)])
+def test_float_or_bool_ids_go_to_dlq(avail, make_property, engine, field, bad):
+    pid = make_property()
+    value = pid + bad if field == "property_id" and isinstance(bad, float) else (
+        TEST_GUEST + bad if isinstance(bad, float) else bad)
+    ev = booking("booking.pending", pid, str(uuid.uuid4()), **{field: value})
+    status, sent = _dlq(avail, "booking.pending", ev.model_dump_json().encode())
+    assert status == "dlq" and sent[0][1]["error_code"] == "HANDLER_FAILED"   # int(12.9) is never used as 12
+    assert blocks(engine, pid) == [] and version(engine, pid) == 1
+
+
+@pytest.mark.parametrize("topic", ["booking.pending", "booking.approved"])
+def test_held_or_booked_for_deleted_listing_is_skipped(avail, make_property, engine, publisher, topic):
+    pid = make_property(status="deleted")
+    ev = booking(topic, pid, str(uuid.uuid4()))
+    assert _dlq(avail, topic, ev.model_dump_json().encode())[0] == "ok"        # offset committed, no DLQ
+    assert blocks(engine, pid) == [] and version(engine, pid) == 1
+    assert publisher.of("availability.updated") == []
+
+
+def test_release_still_applies_after_listing_deleted(avail, make_property, engine, publisher):
+    pid, rid = make_property(), str(uuid.uuid4())
+    avail(booking("booking.pending", pid, rid))
+    with engine.begin() as c:
+        c.execute(text("UPDATE properties SET status='deleted' WHERE property_id=:p"), {"p": pid})
+    avail(booking("booking.cancelled", pid, rid, cancelled_by="system:cleanup", cancellation_reason="deleted",
+                  previous_status="pending_host"))
+    assert blocks(engine, pid) == []
+    assert publisher.of("availability.updated")[-1]["env"].payload["cause"] == "booking_released"

@@ -140,6 +140,7 @@ Measured effect (`experiments/index_experiment.py --scale 20000`, 20,240 listing
 | `search:{epoch}:{sha256}` | one result page of the `cached` strategy | 300 s | `/properties/search` on MISS | `INCR search_epoch` on any create/update/delete, availability change or rating change |
 | `availability:{property_id}:{start}_{end}` | blocks in a window + listing status/owner | 300 s | `/properties/availability` on MISS | availability change and listing change (SCAN + DEL `availability:{id}:*`) |
 | `search_epoch` | integer generation counter | none | `INCR` | — |
+| `property_inval:{property_id}` | per-listing invalidation counter | 3600 s | `INCR` by every invalidation of the listing | — |
 
 **Key normalization:** the search hash covers location and q lower-cased, sorted `property_types` / `amenities`,
 normalized money (`50` = `50.00`), dates, guests, min_rating, sort, page and page_size; `search_strategy` is not part
@@ -151,10 +152,17 @@ pages become unreachable at once and expire by TTL (measured invalidation cost: 
 INCR). The trade-off is that every change empties the search cache; with listing writes far rarer than searches the
 hit ratio stayed at 93-94 % in the strategy experiment.
 
-**Ordering:** invalidation runs **after** the MySQL commit. Deleting before the commit would let a concurrent reader
-re-cache the old row between the delete and the commit. After the commit, a racing reader can at worst cache the
-**new** row. If Redis is down during an invalidation, the call is skipped and the TTL (≤ 600 s) bounds staleness;
-reads during the outage come from MySQL (`BYPASS`) anyway.
+**Ordering:** invalidation runs **after** the MySQL commit: `INCR property_inval:{id}`, then DEL `property:{id}`,
+SCAN + DEL `availability:{id}:*`, `INCR search_epoch`. A reader that loaded the old row just before the commit could
+otherwise write it back after the DEL. Detail and availability reads therefore read the counter together with the
+cache entry (one `MGET`, before MySQL) and write with a small Lua script that sets the entry only if the counter is
+unchanged; search pages are already safe because the epoch is read before the query.
+
+**Redis down:** reads use MySQL (`BYPASS`). An invalidation that fails is remembered in the process (API or worker)
+and replayed, plus one extra `INCR search_epoch`, before the next Redis call once Redis answers again, so the first
+read after the outage already sees it (Redis persists keys across a restart, so waiting for the TTL is not enough).
+A process that restarts while Redis is down loses that memory; therefore the API and the worker delete
+`property:*` and `availability:*` and bump `search_epoch` at startup (deferred the same way if Redis is down then).
 
 **Measured** (`experiments/cache_experiment.py`): search p50 13.1 ms MISS → 7.0 ms HIT (1.9×), detail 24.9 → 8.3 ms
 (3.0×); price change → next search and detail are MISS with the new price; Redis stopped → 200 BYPASS at MISS-level
@@ -249,6 +257,8 @@ Produced (key `property_id`, `source_service` `property-service`, trace_id of th
 State-changing routes publish **before** committing: if Kafka refuses the event the transaction rolls back and the
 API returns 503 `BROKER_UNAVAILABLE` (nothing stored). `property.viewed` never fails a read.
 
+**Known limitation (publish before commit):** events are published before the MySQL commit, so Kafka being down stores nothing (503). The reverse gap remains: if the commit itself fails after Kafka accepted the event (MySQL connection lost at commit time), the event is out but the write is not, e.g. a phantom `availability.updated` that makes WebSocket viewers see dates as unavailable that are not blocked, until the next real change. A transactional outbox (write the event to an outbox table in the same transaction, publish it from there afterwards) would close this gap; it is not implemented.
+
 Consumed:
 
 | Group | Topics | Effect |
@@ -258,7 +268,10 @@ Consumed:
 | `property-ws-notifier` (API process) | `availability.updated` | push `availability_changed` to WebSocket viewers of that listing (measured: event → browser p50 6.6 ms, p99 10.3 ms; booking event → browser p50 31 ms) |
 
 Malformed envelopes go to `<topic>.dlq` immediately; payload errors (missing fields, bad dates, rating outside 1-5)
-are permanent and dead-lettered; transient failures retry 3 times (shared consumer).
+are permanent and dead-lettered; transient failures retry 3 times (shared consumer). Ids must be integers (or `"guest:1001"`
+strings): floats and booleans are dead-lettered. `booking.pending` / `booking.approved` for a soft-deleted listing are
+skipped (logged, offset committed, no block, no event); releases still apply. A redelivered duplicate is not applied
+again, but its listing's caches are invalidated again (the first delivery may have crashed before invalidating).
 
 ## Sample rows (from `scripts/load_property_seed.py`)
 

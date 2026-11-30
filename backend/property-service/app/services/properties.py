@@ -79,10 +79,10 @@ def load_shared_detail(db: Session, cache: PropertyCache, hosts: HostDirectory, 
     """(shared detail, X-Cache value). Raises 404 when the listing does not exist or is deleted."""
     key = detail_key(property_id)
     try:
-        shared = cache.get_json(key)
+        shared, counter = cache.get_json_and_counter(key, property_id)   # counter noted before MySQL is read
         cache_status = HIT if shared is not None else MISS
     except CacheUnavailable:
-        shared, cache_status = None, BYPASS
+        shared, counter, cache_status = None, None, BYPASS
 
     dirty = False
     if shared is None:
@@ -99,7 +99,7 @@ def load_shared_detail(db: Session, cache: PropertyCache, hosts: HostDirectory, 
             shared["host"], dirty = found, True
 
     if dirty and cache_status != BYPASS:
-        safe(cache.set_json, key, shared, settings.detail_cache_ttl_s)
+        safe(cache.set_json_if_unchanged, key, shared, settings.detail_cache_ttl_s, property_id, counter)
     return shared, cache_status
 
 

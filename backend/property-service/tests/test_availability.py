@@ -117,7 +117,7 @@ def test_block_and_unblock_atomic_success(client, listing, publisher, engine, re
                                                         {"start_date": D(24), "end_date": D(27)},
                                                         {"start_date": D(200), "end_date": D(202)}]}
     assert ev["env"].entity.entity_type == "availability"
-    assert redis_fake.store["search_epoch"] == "1"
+    assert redis_fake.store["search_epoch"] == "2"          # 1 from the startup flush, +1 here
     with engine.connect() as c:
         assert c.execute(text("SELECT availability_version FROM properties WHERE property_id=:p"),
                          {"p": listing}).scalar() == 2

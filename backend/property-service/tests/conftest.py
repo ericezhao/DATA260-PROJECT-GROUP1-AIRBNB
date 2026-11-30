@@ -86,6 +86,20 @@ class FakeRedis:
         self.store[k] = str(int(self.store.get(k, "0")) + 1)
         return int(self.store[k])
 
+    def mget(self, keys):
+        self._check("mget")
+        return [self.store.get(k) for k in keys]
+
+    def eval(self, script, numkeys, *args):
+        """Only SET_IF_UNCHANGED is used (its Lua runs on real Redis in test_cache_consistency)."""
+        self._check("eval")
+        counter, key, expected, value, ttl = args
+        if (self.store.get(counter) or "") != expected:
+            return 0
+        self.store[key] = value
+        self.ttl[key] = int(ttl)
+        return 1
+
     def scan_iter(self, match="*", count=None):
         self._check("scan")
         return [k for k in list(self.store) if fnmatch.fnmatch(k, match)]
@@ -142,6 +156,15 @@ def redis_fake():
     return FakeRedis()
 
 
+@pytest.fixture(autouse=True)
+def _no_pending_invalidations():
+    """Invalidations remembered while the fake Redis was "down" are process-wide: never leak them between tests."""
+    from app.cache.invalidation import clear_pending
+    clear_pending()
+    yield
+    clear_pending()
+
+
 @pytest.fixture
 def publisher():
     return FakePublisher()
@@ -158,7 +181,7 @@ def client(engine, redis_fake, publisher, hosts):
     app.dependency_overrides[get_publisher] = lambda: publisher
     app.dependency_overrides[get_host_directory] = lambda: hosts
     app.dependency_overrides[get_rate_limiter] = lambda: RateLimiter(redis_fake, 100)
-    with TestClient(app) as c:
+    with TestClient(app) as c:      # startup flushes the (fake) cache: search_epoch is 1 afterwards
         yield c
     app.dependency_overrides.clear()
 

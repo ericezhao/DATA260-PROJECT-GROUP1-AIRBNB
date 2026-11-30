@@ -2,6 +2,8 @@
 
 Called with a short-lived service token. Any failure (user-service down, timeout,
 404, bad body) returns None so /properties/get still succeeds with null fields.
+A failure is remembered in memory for host_lookup_failure_ttl_s (30 s): lookups for that host return
+None at once instead of waiting for the timeout again on every request.
 """
 import logging
 import threading
@@ -21,6 +23,7 @@ class HostDirectory:
     _token: Optional[str] = None
     _token_at = 0.0
     _TOKEN_REUSE_S = 20 * 60  # tokens live 30 minutes
+    _failed: dict[int, float] = {}   # host_id -> time.monotonic() of the last failed lookup
 
     def _service_token(self) -> str:
         with HostDirectory._lock:
@@ -30,6 +33,17 @@ class HostDirectory:
             return HostDirectory._token
 
     def lookup(self, host_id: int, trace_id: Optional[str] = None) -> Optional[dict]:
+        failed_at = HostDirectory._failed.get(host_id)
+        if failed_at is not None and time.monotonic() - failed_at < settings.host_lookup_failure_ttl_s:
+            return None
+        found = self._fetch(host_id, trace_id)
+        if found is None:
+            HostDirectory._failed[host_id] = time.monotonic()
+        else:
+            HostDirectory._failed.pop(host_id, None)
+        return found
+
+    def _fetch(self, host_id: int, trace_id: Optional[str]) -> Optional[dict]:
         headers = {"Authorization": f"Bearer {self._service_token()}"}
         if trace_id:
             headers["X-Trace-ID"] = trace_id

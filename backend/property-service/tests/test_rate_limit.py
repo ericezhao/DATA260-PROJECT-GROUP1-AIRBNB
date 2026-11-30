@@ -1,12 +1,23 @@
 """Per-user rate limit on /api/v1 routes (API doc 2.6)."""
+from types import SimpleNamespace
+
 import pytest
 
 from app.main import app
+from app.services import rate_limit
 from app.services.rate_limit import RateLimiter, get_rate_limiter
 
 from .conftest import TEST_GUEST, token
 
 G = token("guest", TEST_GUEST)
+# A fixed clock 59.9 s into a minute: without it a test that crosses a minute boundary starts a new window
+# and fails at random. The limiter keeps its fixed one-minute window.
+FIXED_NOW = 1_800_000_000 - (1_800_000_000 % 60) + 59.9
+
+
+@pytest.fixture(autouse=True)
+def _fixed_clock(monkeypatch):
+    monkeypatch.setattr(rate_limit, "time", SimpleNamespace(time=lambda: FIXED_NOW))
 
 
 def limit(redis_fake, n):
@@ -58,6 +69,17 @@ def test_disabled_with_zero(client, redis_fake):
 def test_default_100_per_minute(client, redis_fake):
     codes = [search(client).status_code for _ in range(101)]
     assert codes[:100] == [200] * 100 and codes[100] == 429
+
+
+def test_fixed_window_resets_at_the_minute(redis_fake):
+    """Regression: the 101st request is refused in the same window and allowed in the next one."""
+    from shared.errors import AppError
+    lim = RateLimiter(redis_fake, 100)
+    for _ in range(100):
+        lim.hit("guest:7", now=FIXED_NOW)
+    with pytest.raises(AppError):
+        lim.hit("guest:7", now=FIXED_NOW)
+    lim.hit("guest:7", now=FIXED_NOW + 0.2)          # next minute: new window
 
 
 def test_redis_down_requests_allowed(client, redis_fake):
