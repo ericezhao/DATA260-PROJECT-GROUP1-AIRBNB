@@ -6,7 +6,7 @@ import { getErrorInfo } from '../../services/api.js'
 import { guestApi, hostApi } from '../../services/users.js'
 import PreferencesFields, { emptyPrefs, prefsToApi } from './PreferencesFields.jsx'
 
-const blank = { first_name: '', last_name: '', name: '', email: '', password: '', phone: '', location: '' }
+const blank = { first_name: '', last_name: '', name: '', email: '', password: '', phone: '', location: '', bio: ''}
 
 export default function SignupPage() {
   const { user, setSession } = useAuth()
@@ -32,7 +32,7 @@ export default function SignupPage() {
         const preferences = prefsToApi(prefs)
         const res = await guestApi.create({
           first_name: form.first_name, last_name: form.last_name, email: form.email, password: form.password,
-          phone, location: form.location, ...(Object.keys(preferences).length ? { preferences } : {}),
+          phone, location: form.location, bio: form.bio, ...(Object.keys(preferences).length ? { preferences } : {}),
         })
         const g = res.data.guest
         setSession(res.data.access_token, { id: g.guest_id, role: 'guest', name: `${g.first_name} ${g.last_name}`, email: g.email })
@@ -81,6 +81,9 @@ export default function SignupPage() {
           <>
             <FormField label="Location" name="location" required placeholder="San Jose, CA" maxLength={120}
               value={form.location} onChange={set} error={fe('location')} />
+            <FormField label="Bio (optional)" error={fe('bio')}>
+              <textarea name="bio" rows={3} maxLength={500} value={form.bio} onChange={set} />
+            </FormField>
             <PreferencesFields value={prefs} onChange={setPrefs} errors={error?.fields || {}} />
           </>
         )}
