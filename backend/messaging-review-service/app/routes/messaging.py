@@ -10,6 +10,7 @@ from fastapi import (
 
 from app.schemas.messaging import (
     CreateReviewRequest,
+    GetReviewRequest,
     GetThreadRequest,
     ListMessagesRequest,
     MarkMessagesReadRequest,
@@ -20,6 +21,7 @@ from app.schemas.messaging import (
 
 from app.services.messaging import (
     create_review,
+    get_review,
     get_thread_data,
     list_messages,
     list_threads_by_user,
@@ -209,7 +211,22 @@ def create_review_route(
     review = create_review(
         payload=payload,
         user=user,
+        trace_id=request.headers.get("x-trace-id"),
     )
 
     response.status_code = 201
+    return ok(review, request)
+
+@review_router.post("/get")
+def get_review_route(
+    payload: GetReviewRequest,
+    request: Request,
+    user: CurrentUser = Depends(require_role("guest", "host", "admin")),
+):
+    review = get_review(
+        payload=payload,
+        user=user,
+        authorization=request.headers.get("authorization"),
+    )
+
     return ok(review, request)

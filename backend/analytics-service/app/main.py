@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
-from app.routes import health
+from app.routes import analytics, events, health
 from shared.errors import register_exception_handlers
 
 app = FastAPI(
@@ -30,6 +30,5 @@ app.add_middleware(
 register_exception_handlers(app)
 
 app.include_router(health.router)
-# Add feature routers here, e.g.:
-# from app.routes import analytics
-# app.include_router(analytics.router, prefix="/api/v1/analytics")
+app.include_router(events.router, prefix="/api/v1")
+app.include_router(analytics.router, prefix="/api/v1")

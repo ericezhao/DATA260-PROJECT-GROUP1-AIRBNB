@@ -340,6 +340,18 @@ def test_real_kafka_request_worker_dispatch_and_dlq(delivery):
                         (BOOKING_APPROVED, data["reservation_id"]), (BOOKING_DECLINED, adjacent["reservation_id"]),
                         (BOOKING_CANCELLED, data["reservation_id"]),
                     })
+                    approved = received[(BOOKING_APPROVED, data["reservation_id"])]
+                    assert approved.source_service == "booking-service"
+                    assert approved.actor_id == f"host:{delivery.host_id}"
+                    assert approved.entity.entity_type == "reservation"
+                    assert approved.trace_id == data["trace_id"]
+                    assert approved.idempotency_key == f"booking.approved:{data['reservation_id']}"
+                    stay = booking_body(delivery.property_id)
+                    assert approved.payload == {
+                        "reservation_id": data["reservation_id"], "property_id": delivery.property_id,
+                        "guest_id": delivery.guest_id, "host_id": delivery.host_id,
+                        "check_in": stay["check_in"], "check_out": stay["check_out"],
+                    }
                     assert received[(BOOKING_CANCELLED, data["reservation_id"])].trace_id == data["trace_id"]
                     assert delivery.state(data) == (Status.CANCELLED, 0, 4)
                     assert delivery.state(adjacent) == (Status.DECLINED, 0, 3)

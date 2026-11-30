@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { join } from 'node:path'
 import { addDays, todayKey } from '../bookingDomain.js'
+import { mockDemoGallery } from './demo-gallery.fixture.js'
 
 const today = todayKey()
 const start = addDays(today, 2)
@@ -25,8 +26,35 @@ const item = {
 const pageOf = (items, page = 1) => ({ items, page, page_size: 12, total: items.length, total_pages: 1 })
 
 async function session(page, role) {
-  const payload = Buffer.from(JSON.stringify({ role, exp: Date.now() / 1000 + 3600 })).toString('base64url')
-  await page.addInitScript((value) => sessionStorage.setItem('g1_access_token', value), `test.${payload}.signature`)
+  const user = role === 'host'
+    ? { id: 501, role, name: 'Avery', email: 'avery@example.test' }
+    : { id: 1001, role, name: 'Jordan', email: 'jordan@example.test' }
+  const payload = Buffer.from(JSON.stringify({
+    sub: String(user.id), role, exp: Math.floor(Date.now() / 1000) + 3600,
+  })).toString('base64url')
+  const token = `test.${payload}.signature`
+  await page.route(/\/api\/v1\/auth\/me$/, async (route) => {
+    const request = route.request()
+    const headers = {
+      'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, OPTIONS',
+      'access-control-allow-headers': 'authorization, x-trace-id, x-request-id',
+    }
+    if (request.method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers })
+      return
+    }
+    const incoming = request.headers()
+    const meta = { request_id: incoming['x-request-id'], trace_id: incoming['x-trace-id'] }
+    expect(request.method()).toBe('GET')
+    if (incoming.authorization !== `Bearer ${token}`) {
+      await route.fulfill({ status: 401, headers, json: {
+        error: { code: 'UNAUTHORIZED', message: 'Authentication required.' }, meta,
+      } })
+      return
+    }
+    await route.fulfill({ status: 200, headers, json: { data: user, meta } })
+  })
+  await page.addInitScript((value) => sessionStorage.setItem('g1_access_token', value), token)
 }
 
 async function mock(page, handler) {
@@ -56,16 +84,24 @@ async function selectDates(page, from = start, to = end) {
 for (const width of [1440, 1024, 768, 390]) {
   test(`demo gallery and booking controls at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 960 })
+    await mockDemoGallery(page)
     let writes = 0
     await mock(page, (action) => { if (action === 'request') writes++; return { data: null } })
     await page.goto('/bookings?demo=1')
     await expect(page.getByRole('heading', { name: 'The Stillwater' })).toBeVisible()
     await expect(page.getByText('Demo listing')).toBeVisible()
-    await expect.poll(() => page.locator('.bk-gallery img').first().evaluate((image) => image.complete && image.naturalWidth > 0)).toBe(true)
+    const photos = page.locator('.bk-gallery img')
+    await expect(photos).toHaveCount(5)
+    await expect.poll(() => photos.evaluateAll((images) =>
+      images.every((image) => image.complete && image.naturalWidth > 0))).toBe(true)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     expect(await page.locator('.bk-reserve-card').evaluate((card) => getComputedStyle(card).position)).toBe(width > 700 ? 'sticky' : 'static')
     await page.getByRole('button', { name: /View photos/ }).click()
-    await expect(page.getByRole('dialog')).toBeVisible()
+    const gallery = page.getByRole('dialog')
+    await expect(gallery).toBeVisible()
+    await expect(gallery.getByRole('img')).toHaveAttribute('src', /stillwater-1\.jpg$/)
+    await gallery.getByRole('button', { name: 'Next' }).click()
+    await expect(gallery.getByRole('img')).toHaveAttribute('src', /stillwater-2\.jpg$/)
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await page.getByRole('button', { name: /^Check-in/ }).click()

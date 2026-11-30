@@ -1,0 +1,16 @@
+{
+  "retry": {
+    "status": "ok",
+    "attempts": 3,
+    "backoff_s": [
+      1,
+      2
+    ],
+    "elapsed_s": 3.007
+  },
+  "dead_letter": {
+    "published": 20,
+    "stored": 20,
+    "error_code": "ENVELOPE_INVALID"
+  }
+}
