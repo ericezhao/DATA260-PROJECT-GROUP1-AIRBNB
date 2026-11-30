@@ -29,3 +29,21 @@ def get_redis():
         password=settings.redis_password or None,
         decode_responses=True,
     )
+
+
+@lru_cache
+def get_session_factory():
+    """Create sessions whose transactions are owned by the calling use case."""
+    from sqlalchemy.orm import sessionmaker
+
+    return sessionmaker(bind=get_mysql_engine(), expire_on_commit=False)
+
+
+@lru_cache
+def get_request_intent_session_factory():
+    """Independent pool so receipt commits can proceed while HTTP key locks are held."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    engine = create_engine(settings.mysql_url, pool_pre_ping=True, pool_size=3, max_overflow=2)
+    return sessionmaker(bind=engine, expire_on_commit=False)
