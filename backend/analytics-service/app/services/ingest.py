@@ -40,9 +40,9 @@ def _accept_one(store: Any, user: CurrentUser, raw: Any) -> tuple[str, str] | No
         return "ENVELOPE_INVALID", _first_field(exc)
     if user.role != "service":
         if not event.event_type.startswith("ui."):
-            return "EVENT_TYPE_FORBIDDEN", "event_type"
+            return "ENVELOPE_INVALID", "event_type"
         if event.actor_id != user.actor_id:
-            return "ACTOR_MISMATCH", "actor_id"
+            return "ENVELOPE_INVALID", "actor_id"
     doc = document_from_envelope(event, origin="http")
     if event.event_type.startswith("log."):
         store.insert_service_log(doc)

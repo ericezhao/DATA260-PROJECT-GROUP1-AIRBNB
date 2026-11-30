@@ -40,8 +40,9 @@ def test_browser_batch_keeps_valid_ui_events_and_rejects_the_rest(client, guest_
     assert body["accepted"] == 1
     assert body["rejected"] == 3
     assert [item["error_code"] for item in body["rejections"]] == [
-        "ACTOR_MISMATCH", "EVENT_TYPE_FORBIDDEN", "ENVELOPE_INVALID",
+        "ENVELOPE_INVALID", "ENVELOPE_INVALID", "ENVELOPE_INVALID",
     ]
+    assert [item["field"] for item in body["rejections"]] == ["actor_id", "event_type", "event_id"]
     again = ingest(client, guest_headers, [good])
     assert again.status_code == 202
     assert again.json()["data"] == {"accepted": 1, "rejected": 0, "rejections": []}
