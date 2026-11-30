@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS guests (
     location                 VARCHAR(120)  NOT NULL,
     profile_photo_url        VARCHAR(255)  NULL,
     preferences              JSON          NULL,
+    bio                      VARCHAR(500)  NULL,
     saved_properties_count   INT           NOT NULL DEFAULT 0,
     booking_count            INT           NOT NULL DEFAULT 0,
     status                   ENUM('active','deleted') NOT NULL DEFAULT 'active',

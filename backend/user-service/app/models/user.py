@@ -21,6 +21,7 @@ class Guest(Base):
     location: Mapped[str] = mapped_column(String(120))
     profile_photo_url: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     preferences: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    bio: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     saved_properties_count: Mapped[int] = mapped_column(Integer, default=0)
     booking_count: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(String(16), default="active")
