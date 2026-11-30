@@ -8,7 +8,8 @@ Conflict policy
     winner commits, the loser's UPDATE matches 0 rows -> 409 AVAILABILITY_VERSION_CONFLICT with
     current_version. The loser must re-read and retry (first writer wins; nothing is merged silently).
   * Booking-sourced blocks always win: a host block may not overlap held/booked dates and a booking block
-    cannot be unblocked by the host (409 OVERLAPS_RESERVATION).
+    cannot be unblocked by the host (409 OVERLAPS_RESERVATION). Held dates are also checked in
+    reservation_nights, because a hold lands there before the consumer mirrors it into availability_blocks.
   * All changes apply atomically; any error rolls back the version increment too.
 """
 from datetime import date, datetime, timezone
@@ -107,6 +108,9 @@ def update(db: Session, cache: PropertyCache, pub: Publisher, user: CurrentUser,
     today = date.today()
     _validate_changes(body, today)
     try:
+        # READ COMMITTED for the whole transaction: plain reads after the properties row lock see the latest
+        # commits, and no gap locks are taken (see repo.first_reservation_night).
+        db.connection(execution_options={"isolation_level": "READ COMMITTED"})
         p = listing_repo.get_plain(db, body.property_id)
         if p is None or p.status == "deleted":
             raise property_not_found()
@@ -140,6 +144,9 @@ def update(db: Session, cache: PropertyCache, pub: Publisher, user: CurrentUser,
             if clash is not None:
                 raise overlaps_reservation({f"changes.{i}": f"Overlaps {clash.status} dates "
                                             f"{clash.start_date.isoformat()} to {clash.end_date.isoformat()}."})
+            night = repo.first_reservation_night(db, body.property_id, ch.start_date, ch.end_date)
+            if night is not None:
+                raise overlaps_reservation({f"changes.{i}": f"Overlaps a guest reservation on {night.isoformat()}."})
             new_id = repo.insert_host_block(db, body.property_id, ch.start_date, ch.end_date, ch.note, now)
             created.append({"availability_id": new_id, "start_date": ch.start_date.isoformat(),
                             "end_date": ch.end_date.isoformat(), "status": "blocked", "source": "host",

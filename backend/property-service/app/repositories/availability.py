@@ -2,7 +2,7 @@
 from datetime import date, datetime
 from typing import Optional
 
-from sqlalchemy import delete, insert, select, update
+from sqlalchemy import delete, insert, select, text, update
 from sqlalchemy.orm import Session
 
 from app.models import AvailabilityBlock, Property
@@ -49,6 +49,27 @@ def overlapping_reservation(db: Session, property_id: int, start: date, end: dat
     return db.execute(select(AvailabilityBlock).where(
         AvailabilityBlock.property_id == property_id, AvailabilityBlock.status.in_(RESERVATION_STATUSES),
         AvailabilityBlock.start_date < end, AvailabilityBlock.end_date > start).limit(1)).scalar_one_or_none()
+
+
+def first_reservation_night(db: Session, property_id: int, start: date, end: date) -> Optional[date]:
+    """First night in [start, end) held in booking-service's reservation_nights, or None.
+
+    Why: a booking hold is written to reservation_nights first and reaches availability_blocks only later,
+    through the booking.pending consumer, so checking availability_blocks alone lets a host block commit on
+    nights the booking worker has just held. Read-only access to this table was agreed with the Booking owner;
+    property-service never writes it.
+
+    Lock order: the caller already holds the listing's properties row X lock (compare_and_increment); the booking
+    worker takes the same row FOR SHARE before it checks host blocks and inserts its nights. That row lock alone
+    serializes same-listing work, so this read takes no locks: under REPEATABLE READ a locking read (FOR SHARE)
+    takes next-key/gap locks on the (property_id, night_date) index, which can reach a neighbouring listing's
+    range and deadlock with its booking (MySQL 1213). The caller runs at READ COMMITTED, so this plain read sees
+    every hold committed before the row lock was granted.
+    """
+    return db.execute(text(
+        "SELECT night_date FROM reservation_nights WHERE property_id = :pid AND night_date >= :start "
+        "AND night_date < :end ORDER BY night_date LIMIT 1"),
+        {"pid": property_id, "start": start, "end": end}).scalar()
 
 
 def insert_host_block(db: Session, property_id: int, start: date, end: date, note: Optional[str],
