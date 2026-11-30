@@ -1,0 +1,53 @@
+phase,status,x_cache,latency_ms
+redis up,200,MISS,20.347
+redis up (detail),200,MISS,24.851
+redis up,200,HIT,10.617
+redis up (detail),200,HIT,9.669
+redis up,200,HIT,5.702
+redis up (detail),200,HIT,7.224
+redis stopped,200,BYPASS,32.981
+redis stopped (detail),200,BYPASS,28.809
+redis stopped,200,BYPASS,17.665
+redis stopped (detail),200,BYPASS,24.225
+redis stopped,200,BYPASS,12.499
+redis stopped (detail),200,BYPASS,33.774
+redis stopped,200,BYPASS,9.183
+redis stopped (detail),200,BYPASS,17.205
+redis stopped,200,BYPASS,11.909
+redis stopped (detail),200,BYPASS,17.29
+redis stopped,200,BYPASS,12.413
+redis stopped (detail),200,BYPASS,27.881
+redis stopped,200,BYPASS,16.056
+redis stopped (detail),200,BYPASS,19.437
+redis stopped,200,BYPASS,9.208
+redis stopped (detail),200,BYPASS,19.486
+redis stopped,200,BYPASS,12.513
+redis stopped (detail),200,BYPASS,23.799
+redis stopped,200,BYPASS,10.558
+redis stopped (detail),200,BYPASS,17.287
+redis stopped,200,BYPASS,11.677
+redis stopped (detail),200,BYPASS,23.516
+redis stopped,200,BYPASS,8.571
+redis stopped (detail),200,BYPASS,17.388
+redis stopped,200,BYPASS,8.052
+redis stopped (detail),200,BYPASS,18.108
+redis stopped,200,BYPASS,10.618
+redis stopped (detail),200,BYPASS,20.738
+redis stopped,200,BYPASS,8.449
+redis stopped (detail),200,BYPASS,18.703
+redis stopped,200,BYPASS,9.013
+redis stopped (detail),200,BYPASS,18.893
+redis stopped,200,BYPASS,11.314
+redis stopped (detail),200,BYPASS,18.85
+redis stopped,200,BYPASS,10.034
+redis stopped (detail),200,BYPASS,18.035
+redis stopped,200,BYPASS,10.58
+redis stopped (detail),200,BYPASS,19.721
+redis stopped,200,BYPASS,10.168
+redis stopped (detail),200,BYPASS,19.921
+redis restarted,200,HIT,17.098
+redis restarted (detail),200,HIT,16.195
+redis restarted,200,HIT,13.799
+redis restarted (detail),200,HIT,15.418
+redis restarted,200,HIT,12.024
+redis restarted (detail),200,HIT,13.473

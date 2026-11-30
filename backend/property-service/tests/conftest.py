@@ -16,8 +16,10 @@ from decimal import Decimal
 os.environ.setdefault("JWT_SECRET", "test-secret-0123456789-test-secret")
 _POOL = tempfile.mkdtemp(prefix="g1-pool-")
 os.environ["PROPERTY_MEDIA_POOL"] = _POOL
+os.environ["PROPERTY_WS_NOTIFIER"] = "0"   # tests push events through the hub directly
 
 import fnmatch  # noqa: E402
+from pathlib import Path  # noqa: E402
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -30,6 +32,7 @@ from app.kafka.producer import BrokerUnavailable, get_publisher  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import AvailabilityBlock, Property, PropertyAmenity, PropertyPhoto  # noqa: E402
 from app.services.hosts import get_host_directory  # noqa: E402
+from app.services.rate_limit import RateLimiter, get_rate_limiter  # noqa: E402
 from shared.auth import create_access_token  # noqa: E402
 
 TEST_HOST, OTHER_HOST = 9001, 9002
@@ -72,6 +75,11 @@ class FakeRedis:
             n += self.store.pop(k, None) is not None
             self.ttl.pop(k, None)
         return n
+
+    def expire(self, k, seconds):
+        self._check("expire")
+        self.ttl[k] = seconds
+        return k in self.store
 
     def incr(self, k):
         self._check("incr")
@@ -121,7 +129,12 @@ def engine():
     except Exception as exc:  # noqa: BLE001
         pytest.skip(f"MySQL with the property schema is not reachable ({exc.__class__.__name__}); "
                     "run ./scripts/infra.sh up and scripts/load_property_seed.py")
-    return eng
+    yield eng
+    # Test listings are hard-deleted, but their IDs advanced the counter: set it back to MAX(property_id) + 1
+    # (241 on the plain seed) so the next real listing has no gap. MAX() comes from the remaining rows.
+    with eng.begin() as c:
+        nxt = c.execute(text("SELECT COALESCE(MAX(property_id), 0) + 1 FROM properties")).scalar()
+        c.execute(text(f"ALTER TABLE properties AUTO_INCREMENT = {int(nxt)}"))
 
 
 @pytest.fixture
@@ -144,6 +157,7 @@ def client(engine, redis_fake, publisher, hosts):
     app.dependency_overrides[get_cache] = lambda: PropertyCache(redis_fake)
     app.dependency_overrides[get_publisher] = lambda: publisher
     app.dependency_overrides[get_host_directory] = lambda: hosts
+    app.dependency_overrides[get_rate_limiter] = lambda: RateLimiter(redis_fake, 100)
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()
@@ -151,6 +165,27 @@ def client(engine, redis_fake, publisher, hosts):
 
 def token(role: str, user_id) -> dict:
     return {"Authorization": f"Bearer {create_access_token(user_id, role)}"}
+
+
+@pytest.fixture
+def created_ids(engine):
+    """IDs of listings created through the API in a test; hard-deleted afterwards."""
+    ids: list[int] = []
+    yield ids
+    if ids:
+        with engine.begin() as c:
+            for pid in ids:
+                c.execute(text("DELETE FROM saved_properties WHERE property_id = :p"), {"p": pid})
+                c.execute(text("DELETE FROM properties WHERE property_id = :p"), {"p": pid})
+
+
+@pytest.fixture
+def pool_files():
+    """Write stand-in pool files into the test pool folder (the real pool is checked by test_seed)."""
+    def _write(*names):
+        for n in names:
+            (Path(POOL_DIR) / n).write_bytes(b"\xff\xd8\xff\xe0test\xff\xd9")
+    return _write
 
 
 @pytest.fixture

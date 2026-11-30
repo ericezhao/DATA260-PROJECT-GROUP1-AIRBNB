@@ -8,7 +8,9 @@
    Seed rows get fixed IDs and timestamps, and amenities/photos/host blocks of the seed
    properties that are not in the file are removed, so running it twice gives identical data.
    Listings with IDs above the seed range, saved properties and booking-sourced blocks are untouched.
-3. Prints the row count of every property-service table.
+3. Invalidates the property-service Redis cache (property:{id} and availability:{id}:* for the seed
+   listings, search_epoch + 1), best effort: if Redis is down the keys expire by their TTL.
+4. Prints the row count of every property-service table.
 
 Connection settings come from the repository-root .env (shared.config.InfraSettings).
 Regenerate the JSON first with scripts/generate_property_seed.py if you changed the generator.
@@ -112,6 +114,22 @@ def load(engine, data: dict) -> None:
         conn.execute(UPSERT_BLOCK, [{**b, "updated": BLOCK_UPDATED} for b in data["availability_blocks"]])
 
 
+def invalidate_cache(s: InfraSettings, ids: list[int]) -> str:
+    try:
+        import redis
+
+        r = redis.Redis(host=s.redis_host, port=s.redis_port, password=s.redis_password or None,
+                        socket_timeout=2, socket_connect_timeout=2, decode_responses=True)
+        keys = [f"property:{i}" for i in ids]
+        for i in ids:
+            keys.extend(r.scan_iter(match=f"availability:{i}:*", count=500))
+        deleted = r.delete(*keys) if keys else 0
+        epoch = r.incr("search_epoch")
+        return f"Redis cache invalidated ({deleted} keys deleted, search_epoch = {epoch})."
+    except Exception as exc:  # noqa: BLE001
+        return f"Redis not reachable ({type(exc).__name__}); cached entries expire by TTL."
+
+
 def main() -> int:
     s = InfraSettings()
     engine = create_engine(s.mysql_url, future=True)
@@ -125,6 +143,7 @@ def main() -> int:
     load(engine, data)
     print(f"Upserted {len(data['properties'])} properties and {len(data['availability_blocks'])} "
           f"availability blocks from {SEED.relative_to(ROOT)} ({data['pool_ref']}).")
+    print(invalidate_cache(s, [p["property_id"] for p in data["properties"]]))
     with engine.connect() as conn:
         print(f"{'table':<28}{'rows':>8}")
         for t in TABLES:

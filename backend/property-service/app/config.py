@@ -30,6 +30,12 @@ class Settings(InfraSettings):
     # Photo pool served under /media/properties/... (env PROPERTY_MEDIA_POOL).
     media_pool_dir: str = Field(default=str(SERVICE_DIR / "media" / "pool"), validation_alias="PROPERTY_MEDIA_POOL")
 
+    # Start the property-ws-notifier consumer inside the API process (env PROPERTY_WS_NOTIFIER=0 to disable).
+    ws_notifier: bool = Field(default=True, validation_alias="PROPERTY_WS_NOTIFIER")
+
+    # API doc 2.6: requests per minute per user on /api/v1 routes; 0 disables (load experiments).
+    rate_limit_per_minute: int = Field(default=100, ge=0, validation_alias="PROPERTY_RATE_LIMIT_PER_MINUTE")
+
     # Redis TTLs (API doc sections 7 and 13).
     detail_cache_ttl_s: int = 600
     search_cache_ttl_s: int = 300

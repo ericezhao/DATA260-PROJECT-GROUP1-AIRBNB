@@ -1,0 +1,5 @@
+endpoint,x_cache,n,avg_ms,p50_ms,p95_ms,p99_ms,max_ms,speedup_p50_vs_miss
+search,MISS,300,13.93,13.13,19.23,29.75,60.06,1.0
+search,HIT,300,7.2,7.03,9.38,12.02,17.89,1.87
+detail,MISS,300,27.73,24.87,33.77,63.74,466.78,1.0
+detail,HIT,300,8.67,8.34,11.42,15.49,31.17,2.98

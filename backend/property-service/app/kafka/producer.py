@@ -71,3 +71,17 @@ def publish_best_effort(pub: Publisher, topic: str, envelope: EventEnvelope, key
         logger.warning("event_not_published topic=%s key=%s trace_id=%s error=%s",
                        topic, key, envelope.trace_id, exc)
         return False
+
+
+def publish_or_fail(pub: Publisher, topic: str, envelope, key: str) -> None:
+    """For state-changing routes: call BEFORE committing. Broker down -> 503 BROKER_UNAVAILABLE
+    (the caller rolls back, so nothing is stored); an invalid envelope -> 500 INTERNAL_ERROR."""
+    from shared.errors import AppError
+
+    try:
+        pub.publish(topic, envelope, key)
+    except EnvelopeValidationError:
+        raise AppError(500, "INTERNAL_ERROR", "Unexpected server error.") from None
+    except Exception:  # noqa: BLE001 - BrokerUnavailable or anything from the client library
+        raise AppError(503, "BROKER_UNAVAILABLE",
+                       "Event broker unavailable. Nothing was saved; please try again.") from None

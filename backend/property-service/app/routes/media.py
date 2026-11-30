@@ -42,3 +42,23 @@ def get_photo(property_id: int, position: int, db: Session = Depends(get_session
     if path.parent != pool or not path.is_file():
         raise _not_found()
     return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": CACHE_CONTROL})
+
+
+POOL_KEY_RE = re.compile(r"^(apartment|house|condo|cabin|private_room|shared_room)_\d{2}\.jpg$")
+
+
+@router.get(
+    "/media/pool/{file_key}", operation_id="get_pool_photo", summary="Photo pool image (JPEG)",
+    description="Public. Lets the listing editor preview pool photos (`<property_type>_<nn>.jpg`) before "
+                "attaching them with /properties/create or /properties/update.",
+    response_class=FileResponse,
+    responses={200: {"content": {"image/jpeg": {}}, "description": "JPEG image"}, 404: {"description": "Unknown file"}},
+)
+def get_pool_photo(file_key: str):
+    if not POOL_KEY_RE.match(file_key):
+        raise _not_found()
+    pool = Path(settings.media_pool_dir).resolve()
+    path = (pool / file_key).resolve()
+    if path.parent != pool or not path.is_file():
+        raise _not_found()
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": CACHE_CONTROL})
