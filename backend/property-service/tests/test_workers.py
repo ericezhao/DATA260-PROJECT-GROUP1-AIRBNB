@@ -17,6 +17,7 @@ from .conftest import TEST_GUEST, TEST_HOST, token
 
 T = date.today()
 _KEYS: list[str] = []          # idempotency keys created by these tests (cleaned up afterwards)
+_RIDS: list[str] = []          # reservation ids used by these tests (state rows cleaned up afterwards)
 D = lambda n: (T + timedelta(days=n)).isoformat()  # noqa: E731
 
 
@@ -26,6 +27,7 @@ def booking(topic, pid, rid, ci=D(30), co=D(33), guest=TEST_GUEST, **extra):
     ev = new_event(topic, source_service="booking-worker", actor_id=f"guest:{guest}", entity_type="reservation",
                    entity_id=rid, payload=payload, trace_id=str(uuid.uuid4()))
     _KEYS.append(ev.idempotency_key)
+    _RIDS.append(rid)
     return ev
 
 
@@ -55,7 +57,10 @@ def _clean_processed(engine):
     with engine.begin() as c:
         for key in _KEYS:
             c.execute(text("DELETE FROM property_processed_events WHERE idempotency_key = :k"), {"k": key})
+        for rid in _RIDS:
+            c.execute(text("DELETE FROM property_reservation_states WHERE reservation_id = :r"), {"r": rid})
     _KEYS.clear()
+    _RIDS.clear()
 
 
 def blocks(engine, pid):
@@ -239,3 +244,82 @@ def test_wrong_topic_for_event_type_dlq(rating, make_property):
     ev = review(make_property(), 5)
     status, sent = _dlq(rating, "booking.pending", ev.model_dump_json().encode())
     assert status == "dlq" and sent[0][1]["error_code"] == "ENVELOPE_TOPIC_MISMATCH"
+
+
+# ---------- out-of-order booking events (furthest state wins) ----------
+
+def state_of(engine, rid):
+    with engine.connect() as c:
+        row = c.execute(text("SELECT state, last_event FROM property_reservation_states WHERE reservation_id=:r"),
+                        {"r": rid}).first()
+    return tuple(row) if row else None
+
+
+def run_sequence(avail, pid, rid, *topics):
+    for t in topics:
+        extra = {"reason": "no"} if t == "booking.declined" else {}
+        avail(booking(t, pid, rid, **extra))
+
+
+@pytest.mark.parametrize("release", ["booking.cancelled", "booking.declined"])
+def test_release_before_pending_no_block(avail, make_property, engine, publisher, release):
+    pid, rid = make_property(), str(uuid.uuid4())
+    run_sequence(avail, pid, rid, release, "booking.pending")
+    assert blocks(engine, pid) == []
+    assert state_of(engine, rid) == ("released", release)
+    assert version(engine, pid) == 1 and publisher.of("availability.updated") == []
+
+
+def test_cancelled_then_approved_no_block(avail, make_property, engine, publisher):
+    pid, rid = make_property(), str(uuid.uuid4())
+    run_sequence(avail, pid, rid, "booking.cancelled", "booking.approved", "booking.pending")
+    assert blocks(engine, pid) == [] and state_of(engine, rid) == ("released", "booking.cancelled")
+    assert version(engine, pid) == 1 and publisher.events == []
+
+
+def test_approved_then_pending_stays_booked(avail, make_property, engine, publisher):
+    pid, rid = make_property(), str(uuid.uuid4())
+    run_sequence(avail, pid, rid, "booking.approved", "booking.pending")
+    assert [b[0] for b in blocks(engine, pid)] == ["booked"]
+    assert state_of(engine, rid) == ("booked", "booking.approved")
+    assert version(engine, pid) == 2                                  # only the applied event bumped it
+    [ev] = publisher.of("availability.updated")
+    assert ev["env"].payload["cause"] == "booking_approved"
+
+
+def test_pending_approved_pending_stays_booked(avail, make_property, engine, publisher):
+    pid, rid = make_property(), str(uuid.uuid4())
+    run_sequence(avail, pid, rid, "booking.pending", "booking.approved")
+    late = booking("booking.pending", pid, rid)                       # new event_id/idempotency key, stale state
+    avail(late)
+    assert [b[0] for b in blocks(engine, pid)] == ["booked"]
+    assert version(engine, pid) == 3 and len(publisher.of("availability.updated")) == 2
+    with engine.connect() as c:                                       # skipped event still marked processed
+        assert c.execute(text("SELECT COUNT(*) FROM property_processed_events WHERE idempotency_key=:k"),
+                         {"k": late.idempotency_key}).scalar() == 1
+
+
+def test_normal_order_still_works_and_released_is_terminal(avail, make_property, engine, publisher):
+    pid, rid = make_property(), str(uuid.uuid4())
+    run_sequence(avail, pid, rid, "booking.pending", "booking.approved", "booking.cancelled")
+    assert blocks(engine, pid) == [] and version(engine, pid) == 4
+    assert [e["env"].payload["cause"] for e in publisher.of("availability.updated")] == \
+        ["booking_pending", "booking_approved", "booking_released"]
+    run_sequence(avail, pid, rid, "booking.approved", "booking.pending", "booking.declined")
+    assert blocks(engine, pid) == [] and version(engine, pid) == 4 and len(publisher.events) == 3
+    assert state_of(engine, rid) == ("released", "booking.cancelled")
+
+
+def test_duplicate_out_of_order_event_is_noop(avail, make_property, engine, publisher):
+    pid, rid = make_property(), str(uuid.uuid4())
+    cancel = booking("booking.cancelled", pid, rid)
+    avail(cancel)
+    avail(cancel)                                                     # redelivery
+    assert state_of(engine, rid) == ("released", "booking.cancelled") and publisher.events == []
+
+
+def test_skipped_event_does_not_touch_other_reservations(avail, make_property, engine):
+    pid, r1, r2 = make_property(), str(uuid.uuid4()), str(uuid.uuid4())
+    avail(booking("booking.pending", pid, r1, ci=D(30), co=D(32)))
+    run_sequence(avail, pid, r2, "booking.cancelled", "booking.pending")
+    assert [(b[0], b[2]) for b in blocks(engine, pid)] == [("held", r1)] and version(engine, pid) == 2

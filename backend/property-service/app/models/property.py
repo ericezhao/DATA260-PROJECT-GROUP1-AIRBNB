@@ -137,3 +137,19 @@ class PropertyProcessedEvent(Base):
     consumer_group: Mapped[str] = mapped_column(String(64), primary_key=True)
     idempotency_key: Mapped[str] = mapped_column(String(256), primary_key=True)
     processed_at: Mapped[datetime] = mapped_column(TIMESTAMP, nullable=False, server_default=func.now())
+
+
+RESERVATION_STATES = ("held", "booked", "released")
+
+
+class PropertyReservationState(Base):
+    """Furthest state reached by a reservation (out-of-order protection for booking events)."""
+    __tablename__ = "property_reservation_states"
+    __table_args__ = (Index("idx_reservation_states_property", "property_id"),)
+
+    reservation_id: Mapped[str] = mapped_column(CHAR(36), primary_key=True)
+    property_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    state: Mapped[str] = mapped_column(Enum(*RESERVATION_STATES, name="reservation_state"), nullable=False)
+    last_event: Mapped[str] = mapped_column(String(40), nullable=False)
+    updated_datetime: Mapped[datetime] = mapped_column(_DT6, nullable=False, server_default=_NOW6,
+                                                       server_onupdate=_NOW6)

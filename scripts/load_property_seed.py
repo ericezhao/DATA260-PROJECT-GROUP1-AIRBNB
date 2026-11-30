@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = ROOT / "database" / "mysql" / "03_properties.sql"
 SEED = ROOT / "database" / "seed" / "properties.json"
 TABLES = ["properties", "property_amenities", "property_photos", "availability_blocks",
-          "saved_properties", "property_processed_events"]
+          "saved_properties", "property_processed_events", "property_reservation_states"]
 BLOCK_UPDATED = "2026-11-01 17:00:00"
 
 

@@ -99,10 +99,13 @@ def run_once(factory: sessionmaker, group: str, event: EventEnvelope,
             mysql_mark_processed(conn, PROCESSED_TABLE, group, event.idempotency_key)
         return outcome
     except IntegrityError as exc:
-        if "property_processed_events" in str(exc.orig) or "PRIMARY" in str(exc.orig):
+        msg = str(exc.orig)
+        if "property_processed_events" in msg:      # another instance recorded the same event first
             logger.info("duplicate_event_race group=%s key=%s", group, event.idempotency_key)
             return None
-        raise PermanentError(f"integrity error: {exc.orig}") from exc
+        if "property_reservation_states" in msg:    # another instance created the state row first: retry
+            raise TransientError(f"reservation state race: {msg}") from exc
+        raise PermanentError(f"integrity error: {msg}") from exc
     except OperationalError as exc:          # DB down, lock wait timeout, deadlock -> retry 1 s, 2 s, 4 s
         raise TransientError(str(exc)) from exc
     except DBAPIError as exc:
@@ -111,42 +114,65 @@ def run_once(factory: sessionmaker, group: str, event: EventEnvelope,
 
 # ---------- property-availability-sync ----------
 
+# Out-of-order protection: a reservation only moves forward. Kafka keeps one property's events in order,
+# but booking-api and booking-worker publish independently, so e.g. booking.cancelled can be processed
+# before booking.pending. Each event targets a state; it is applied only if that state ranks higher than
+# the reservation's stored state (property_reservation_states), otherwise it is skipped.
+TARGET_STATE = {BOOKING_PENDING: "held", BOOKING_APPROVED: "booked",
+                BOOKING_DECLINED: "released", BOOKING_CANCELLED: "released"}
+RANK = {"held": 1, "booked": 2, "released": 3}
+
+
 def make_availability_apply(pub: Publisher) -> Callable[[Session, EventEnvelope], Outcome]:
     def apply(db: Session, event: EventEnvelope) -> Outcome:
         p = event.payload
+        topic = event.event_type
+        if topic not in TARGET_STATE:
+            raise PermanentError(f"unexpected event_type {topic}")
         _require(p, "reservation_id", "property_id")
         property_id = _int(p["property_id"])
         reservation_id = str(p["reservation_id"])
         if len(reservation_id) > 36:
             raise PermanentError("reservation_id longer than 36 characters")
-        listing = repo.lock_listing(db, property_id)       # serializes with host updates of this listing
-        if listing is None:
-            return Outcome(notes=[f"unknown property {property_id}: skipped"])
-        block = repo.block_by_reservation(db, reservation_id)
-        topic = event.event_type
-        if topic == BOOKING_PENDING:
+        target = TARGET_STATE[topic]
+        if target != "released":                      # validate before touching any row
             _require(p, "guest_id", "check_in", "check_out")
             start, end = _stay(p)
-            if block is not None:
-                return Outcome(notes=["held block already present"])
-            repo.insert_booking_block(db, property_id=property_id, start=start, end=end, status="held",
-                                      reservation_id=reservation_id, guest_id=_int(p["guest_id"], "guest"))
-        elif topic == BOOKING_APPROVED:
-            if block is None:                              # pending never mirrored: create it booked
-                _require(p, "guest_id", "check_in", "check_out")
-                start, end = _stay(p)
-                repo.insert_booking_block(db, property_id=property_id, start=start, end=end, status="booked",
-                                          reservation_id=reservation_id, guest_id=_int(p["guest_id"], "guest"))
-            elif block.status == "booked":
-                return Outcome(notes=["already booked"])
-            else:
-                repo.set_block_status(db, block.availability_id, "booked")
-        elif topic in (BOOKING_DECLINED, BOOKING_CANCELLED):
+            guest_id = _int(p["guest_id"], "guest")
+        listing = repo.lock_listing(db, property_id)  # serializes with host updates of this listing
+        if listing is None:
+            return Outcome(notes=[f"unknown property {property_id}: skipped"])
+        stored = repo.lock_reservation_state(db, reservation_id)
+        if stored is not None and RANK[stored.state] >= RANK[target]:
+            logger.info("event_out_of_order_skipped reservation_id=%s event=%s target=%s stored=%s(last %s)",
+                        reservation_id, topic, target, stored.state, stored.last_event)
+            return Outcome(notes=[f"skipped: reservation already {stored.state} (last event {stored.last_event})"])
+
+        block = repo.block_by_reservation(db, reservation_id)
+        changed = True
+        if target == "held":
             if block is None:
-                return Outcome(notes=["no block to release"])
-            repo.delete_block(db, block.availability_id)
-        else:
-            raise PermanentError(f"unexpected event_type {topic}")
+                repo.insert_booking_block(db, property_id=property_id, start=start, end=end, status="held",
+                                          reservation_id=reservation_id, guest_id=guest_id)
+            else:
+                changed = False                       # block mirrored before state tracking existed
+        elif target == "booked":
+            if block is None:                         # approved before pending: create it booked
+                repo.insert_booking_block(db, property_id=property_id, start=start, end=end, status="booked",
+                                          reservation_id=reservation_id, guest_id=guest_id)
+            elif block.status != "booked":
+                repo.set_block_status(db, block.availability_id, "booked")
+            else:
+                changed = False
+        else:                                         # released (terminal)
+            if block is not None:
+                repo.delete_block(db, block.availability_id)
+            else:
+                changed = False                       # cancelled before pending: nothing to release yet
+        repo.save_reservation_state(db, reservation_id=reservation_id, property_id=property_id, state=target,
+                                    event=topic, exists=stored is not None)
+        if not changed:
+            return Outcome(notes=[f"state {target} recorded; calendar unchanged"])
 
         version = repo.bump_availability_version(db, property_id)
         env = events.availability_updated(

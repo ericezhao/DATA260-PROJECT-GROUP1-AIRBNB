@@ -53,6 +53,13 @@ cd backend/property-service && PYTHONPATH=.:../.. ../../.venv/bin/python -m app.
   `property-rating-sync` (`review.created` → rating, review_count). Each event is applied once: the
   `(consumer_group, idempotency_key)` row in `property_processed_events` is written in the same transaction.
   Malformed events go to `<topic>.dlq`; transient errors retry 1 s / 2 s / 4 s.
+* **Out-of-order booking events:** a reservation only moves forward: `held` (pending) < `booked` (approved) <
+  `released` (declined/cancelled, terminal). The furthest state per reservation is kept in
+  `property_reservation_states`, locked in the same transaction; an event whose state does not rank higher is skipped
+  (logged `event_out_of_order_skipped`, offset committed, no calendar change, no `availability.updated`). So a
+  `booking.cancelled` processed before `booking.pending` leaves no hold, and `booking.approved` before
+  `booking.pending` creates the block as `booked` and the late pending is ignored. Details:
+  [schema doc](../../docs/schema/property-service.md#out-of-order-booking-events).
 * **WebSocket**: the API process runs the `property-ws-notifier` consumer of `availability.updated` in a background
   thread and pushes `{type: "availability_changed", property_id, availability_version, unavailable_ranges, trace_id,
   event_timestamp}` to viewers. Disable with `PROPERTY_WS_NOTIFIER=0`. With several API instances, give each one its
@@ -83,6 +90,7 @@ loader below applies it to an existing volume.
 | `properties` | `version` (optimistic lock for updates), `availability_version` (compare-and-increment for availability updates); CHECK constraints for capacity 1-16, bedrooms 0-20, bathrooms 0-20 in 0.5 steps, nightly_price 10.00-10000.00, cleaning_fee 0.00-1000.00, currency USD; indexes `idx_city_status_price (city, status, nightly_price)`, `idx_host (host_id, status)`, `FULLTEXT ft_title_description (title, description)` |
 | `property_amenities` | PK `(property_id, amenity)`, index `(amenity, property_id)`; the 12 amenities of API doc section 4 |
 | `property_photos` | `UNIQUE (property_id, position)`; `file_key` = pool file, `url` = `/media/properties/<id>/<position>.jpg` |
+| `property_reservation_states` | PK `reservation_id`; furthest state per reservation (`held` < `booked` < `released`) used to ignore out-of-order booking events |
 | `availability_blocks` | `start_date` inclusive, `end_date` exclusive (`CHECK end_date > start_date`); `status` blocked/held/booked, `source` host/booking; `UNIQUE reservation_id`; index `(property_id, start_date, end_date)` |
 | `saved_properties` | PK `(guest_id, property_id)`, index `(property_id)` |
 | `property_processed_events` | PK `(consumer_group, idempotency_key)` for consumer de-duplication |

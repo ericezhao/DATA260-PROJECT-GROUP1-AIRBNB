@@ -139,6 +139,22 @@ CREATE TABLE IF NOT EXISTS property_processed_events (
     PRIMARY KEY (consumer_group, idempotency_key)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+-- ---------------------------------------------------------------------------
+-- Furthest state reached by each reservation, so booking events that arrive out of
+-- order cannot move a reservation backwards (property-availability-sync).
+-- Rank: held (booking.pending) < booked (booking.approved) < released
+-- (booking.declined / booking.cancelled, including expiry). released is terminal.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS property_reservation_states (
+    reservation_id    CHAR(36)     NOT NULL,
+    property_id       INT          NOT NULL,
+    state             ENUM('held','booked','released') NOT NULL,
+    last_event        VARCHAR(40)  NOT NULL,
+    updated_datetime  DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (reservation_id),
+    INDEX idx_reservation_states_property (property_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
 -- Recorded once, so re-running this script does not add duplicate rows.
 INSERT INTO schema_info (component, version)
 SELECT 'property-service', '0.1.0' FROM DUAL

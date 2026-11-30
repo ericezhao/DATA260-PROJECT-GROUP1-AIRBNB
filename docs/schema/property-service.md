@@ -96,9 +96,18 @@ erDiagram
         varchar idempotency_key PK
         timestamp processed_at
     }
+    PROPERTY_RESERVATION_STATES {
+        char reservation_id PK "booking-service reservation"
+        int property_id "listing (no FK; history survives listing removal)"
+        enum state "held | booked | released (terminal)"
+        varchar last_event "booking.* topic that set the state"
+        datetime updated_datetime "UTC, (6)"
+    }
 ```
 
 `property_processed_events` stands alone: it de-duplicates Kafka deliveries (API doc 3.3).
+`property_reservation_states` records the furthest state each reservation reached, so booking events that arrive
+out of order cannot move it backwards (see [Out-of-order booking events](#out-of-order-booking-events)).
 
 ## Indexes and the queries they serve
 
@@ -113,6 +122,8 @@ erDiagram
 | `property_photos.uq_photos_property_position (property_id, position)` | thumbnail (`position = 1`), ordered gallery, media route |
 | `availability_blocks.idx_property_dates (property_id, start_date, end_date)` | overlap check `property_id = ? AND start_date < :check_out AND end_date > :check_in` (search date filter, `available_for_dates`, host block validation, calendar windows); also backs the foreign key |
 | `availability_blocks.uq_blocks_reservation (reservation_id)` | consumer lookup of a reservation's block; makes a duplicate `booking.pending` impossible |
+| `property_reservation_states.PRIMARY (reservation_id)` | consumer: lock the reservation's state row (`SELECT ... FOR UPDATE`) before applying a booking event |
+| `property_reservation_states.idx_reservation_states_property (property_id)` | per-listing inspection / cleanup |
 | `saved_properties.PRIMARY (guest_id, property_id)` | is_saved check, saved list per guest, duplicate-save protection (409 ALREADY_SAVED) |
 | `saved_properties.idx_saved_property (property_id)` | foreign key and cascade on listing removal |
 
@@ -189,6 +200,39 @@ transaction rolls back and the retry starts clean.
 competing changes were applied once as versions 62-66 in commit order; a host write after a `booking.pending`
 (published to Kafka, applied by the worker) got 409, then `OVERLAPS_RESERVATION` on the held nights.
 
+## Out-of-order booking events
+
+Kafka keeps the events of one listing in order inside a partition, but the booking events come from two
+independent producers (booking-api and booking-worker), so the consumer can see, for example,
+`booking.cancelled` before `booking.pending` for the same reservation. Without protection the late pending
+event would re-create a hold for a cancelled booking.
+
+**Rule: a reservation only moves forward.** Each event targets a state with a rank:
+
+| Event | Target state | Rank |
+|---|---|---|
+| `booking.pending` | `held` | 1 |
+| `booking.approved` | `booked` | 2 |
+| `booking.declined`, `booking.cancelled` (including hold expiry) | `released` | 3, terminal |
+
+In the same transaction as the block change and the `property_processed_events` row, the consumer locks the
+reservation's row in `property_reservation_states` (`SELECT ... FOR UPDATE`, inserted when missing). The event is
+applied only if its target ranks **higher** than the stored state; otherwise it is skipped: logged as
+`event_out_of_order_skipped`, marked processed, offset committed, no block change, no `availability_version`
+increment and no `availability.updated`.
+
+| Order received | Result |
+|---|---|
+| pending → approved → cancelled (normal) | held block → booked → deleted; three `availability.updated` |
+| cancelled (or declined) → pending / approved | `released` stored, no block ever created; later events ignored |
+| approved → pending | block created as `booked`; the late pending does not downgrade it |
+| pending → approved → pending (late duplicate with a new idempotency key) | stays `booked` |
+| any event delivered twice (same idempotency key) | second copy skipped by `property_processed_events` |
+
+The calendar version and the WebSocket push change only when an event is applied. A concurrent insert of the same
+reservation's state row (two consumer instances during a rebalance) fails on the primary key and is retried, after
+which the second instance sees the row and applies the rank rule.
+
 ## Events
 
 Produced (key `property_id`, `source_service` `property-service`, trace_id of the HTTP request or consumed event):
@@ -209,7 +253,7 @@ Consumed:
 
 | Group | Topics | Effect |
 |---|---|---|
-| `property-availability-sync` (worker) | `booking.pending`, `booking.approved`, `booking.declined`, `booking.cancelled` | insert `held` block (reservation_id, guest_id) → `booked` → delete; availability_version + 1; caches invalidated; `availability.updated` |
+| `property-availability-sync` (worker) | `booking.pending`, `booking.approved`, `booking.declined`, `booking.cancelled` | insert `held` block (reservation_id, guest_id) → `booked` → delete; availability_version + 1; caches invalidated; `availability.updated`; events that would move a reservation backwards are skipped (out-of-order rule above) |
 | `property-rating-sync` (worker) | `review.created` | rating = running average including the review (2 decimals), review_count + 1; caches invalidated (listing `version` unchanged so hosts' open edit forms are not invalidated) |
 | `property-ws-notifier` (API process) | `availability.updated` | push `availability_changed` to WebSocket viewers of that listing (measured: event → browser p50 6.6 ms, p99 10.3 ms; booking event → browser p50 31 ms) |
 

@@ -51,3 +51,25 @@ def apply_review(db: Session, p: Property, rating: int) -> tuple[Decimal, int]:
                .values(rating=new_rating, review_count=new_count, updated_datetime=Property.updated_datetime)
                .execution_options(synchronize_session=False))
     return new_rating, new_count
+
+
+# ---------- reservation state (out-of-order protection) ----------
+
+def lock_reservation_state(db: Session, reservation_id: str):
+    """SELECT ... FOR UPDATE on the reservation's state row (None if no event was applied yet)."""
+    from app.models import PropertyReservationState
+    return db.execute(select(PropertyReservationState)
+                      .where(PropertyReservationState.reservation_id == reservation_id)
+                      .with_for_update()).scalar_one_or_none()
+
+
+def save_reservation_state(db: Session, *, reservation_id: str, property_id: int, state: str, event: str,
+                           exists: bool) -> None:
+    from app.models import PropertyReservationState as S
+    if exists:
+        db.execute(update(S).where(S.reservation_id == reservation_id)
+                   .values(state=state, last_event=event).execution_options(synchronize_session=False))
+    else:
+        # A concurrent insert of the same reservation raises IntegrityError; the consumer retries it.
+        db.execute(insert(S).values(reservation_id=reservation_id, property_id=property_id, state=state,
+                                    last_event=event))
