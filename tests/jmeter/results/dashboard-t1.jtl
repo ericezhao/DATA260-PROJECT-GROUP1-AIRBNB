@@ -1,0 +1,26 @@
+timeStamp,elapsed,label,responseCode,responseMessage,threadName,dataType,success,failureMessage,bytes,sentBytes,grpThreads,allThreads,URL,Latency,IdleTime,Connect
+1796010923260,266,GET /analytics/platform/dashboard,200,OK,dashboard 1-1,text,true,,737,432,1,1,http://127.0.0.1:8151/api/v1/analytics/platform/dashboard?minutes=60,263,0,9
+1796010923527,243,GET /analytics/platform/dashboard,200,OK,dashboard 1-1,text,true,,737,432,1,1,http://127.0.0.1:8151/api/v1/analytics/platform/dashboard?minutes=60,243,0,1
+1796010923772,244,GET /analytics/platform/dashboard,200,OK,dashboard 1-1,text,true,,737,432,1,1,http://127.0.0.1:8151/api/v1/analytics/platform/dashboard?minutes=60,244,0,2
+1796010924017,250,GET /analytics/platform/dashboard,200,OK,dashboard 1-1,text,true,,737,432,1,1,http://127.0.0.1:8151/api/v1/analytics/platform/dashboard?minutes=60,250,0,2
+1796010924269,243,GET /analytics/platform/dashboard,200,OK,dashboard 1-1,text,true,,737,432,1,1,http://127.0.0.1:8151/api/v1/analytics/platform/dashboard?minutes=60,243,0,1
+1796010924513,231,GET /analytics/platform/dashboard,200,OK,dashboard 1-1,text,true,,737,432,1,1,http://127.0.0.1:8151/api/v1/analytics/platform/dashboard?minutes=60,231,0,1
+1796010924745,246,GET /analytics/platform/dashboard,200,OK,dashboard 1-1,text,true,,737,432,1,1,http://127.0.0.1:8151/api/v1/analytics/platform/dashboard?minutes=60,246,0,0
+1796010924992,249,GET /analytics/platform/dashboard,200,OK,dashboard 1-1,text,true,,737,432,1,1,http://127.0.0.1:8151/api/v1/analytics/platform/dashboard?minutes=60,249,0,2
+1796010925242,238,GET /analytics/platform/dashboard,200,OK,dashboard 1-1,text,true,,737,432,1,1,http://127.0.0.1:8151/api/v1/analytics/platform/dashboard?minutes=60,238,0,2
+1796010925481,234,GET /analytics/platform/dashboard,200,OK,dashboard 1-1,text,true,,737,432,1,1,http://127.0.0.1:8151/api/v1/analytics/platform/dashboard?minutes=60,234,0,0
+1796010925716,232,GET /analytics/platform/dashboard,200,OK,dashboard 1-1,text,true,,737,432,1,1,http://127.0.0.1:8151/api/v1/analytics/platform/dashboard?minutes=60,232,0,1
+1796010925949,240,GET /analytics/platform/dashboard,200,OK,dashboard 1-1,text,true,,737,432,1,1,http://127.0.0.1:8151/api/v1/analytics/platform/dashboard?minutes=60,240,0,1
+1796010926190,249,GET /analytics/platform/dashboard,200,OK,dashboard 1-1,text,true,,737,432,1,1,http://127.0.0.1:8151/api/v1/analytics/platform/dashboard?minutes=60,248,0,2
+1796010926440,256,GET /analytics/platform/dashboard,200,OK,dashboard 1-1,text,true,,737,432,1,1,http://127.0.0.1:8151/api/v1/analytics/platform/dashboard?minutes=60,256,0,1
+1796010926698,244,GET /analytics/platform/dashboard,200,OK,dashboard 1-1,text,true,,737,432,1,1,http://127.0.0.1:8151/api/v1/analytics/platform/dashboard?minutes=60,244,0,2
+1796010926943,242,GET /analytics/platform/dashboard,200,OK,dashboard 1-1,text,true,,737,432,1,1,http://127.0.0.1:8151/api/v1/analytics/platform/dashboard?minutes=60,242,0,1
+1796010927186,232,GET /analytics/platform/dashboard,200,OK,dashboard 1-1,text,true,,737,432,1,1,http://127.0.0.1:8151/api/v1/analytics/platform/dashboard?minutes=60,232,0,1
+1796010927418,241,GET /analytics/platform/dashboard,200,OK,dashboard 1-1,text,true,,737,432,1,1,http://127.0.0.1:8151/api/v1/analytics/platform/dashboard?minutes=60,240,0,1
+1796010927660,251,GET /analytics/platform/dashboard,200,OK,dashboard 1-1,text,true,,737,432,1,1,http://127.0.0.1:8151/api/v1/analytics/platform/dashboard?minutes=60,251,0,2
+1796010927912,243,GET /analytics/platform/dashboard,200,OK,dashboard 1-1,text,true,,737,432,1,1,http://127.0.0.1:8151/api/v1/analytics/platform/dashboard?minutes=60,243,0,1
+1796010928156,246,GET /analytics/platform/dashboard,200,OK,dashboard 1-1,text,true,,737,432,1,1,http://127.0.0.1:8151/api/v1/analytics/platform/dashboard?minutes=60,246,0,2
+1796010928402,245,GET /analytics/platform/dashboard,200,OK,dashboard 1-1,text,true,,737,432,1,1,http://127.0.0.1:8151/api/v1/analytics/platform/dashboard?minutes=60,245,0,1
+1796010928649,248,GET /analytics/platform/dashboard,200,OK,dashboard 1-1,text,true,,737,432,1,1,http://127.0.0.1:8151/api/v1/analytics/platform/dashboard?minutes=60,248,0,1
+1796010928898,228,GET /analytics/platform/dashboard,200,OK,dashboard 1-1,text,true,,737,432,1,1,http://127.0.0.1:8151/api/v1/analytics/platform/dashboard?minutes=60,228,0,0
+1796010929127,242,GET /analytics/platform/dashboard,200,OK,dashboard 1-1,text,true,,737,432,1,1,http://127.0.0.1:8151/api/v1/analytics/platform/dashboard?minutes=60,241,0,1

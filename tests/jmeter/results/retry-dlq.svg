@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="220" viewBox="0 0 640 220">
+<rect width="100%" height="100%" fill="#161616"/>
+<text x="24" y="24" fill="#eee" font-family="system-ui,sans-serif" font-size="14">Retry backoff and dead letters</text>
+<text x="24" y="56" fill="#ccc" font-size="14">attempt 1 wait 1s</text>
+<text x="24" y="92" fill="#ccc" font-size="14">attempt 2 wait 2s</text>
+<text x="24" y="128" fill="#ccc" font-size="14">DLQ stored 20/20</text>
+</svg>

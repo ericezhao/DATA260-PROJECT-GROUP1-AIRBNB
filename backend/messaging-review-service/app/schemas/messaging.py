@@ -54,3 +54,10 @@ class CreateReviewRequest(BaseModel):
         min_length=10,
         max_length=2000,
     )
+
+class GetReviewRequest(BaseModel):
+    review_id: str = Field(
+        min_length=24,
+        max_length=24,
+        pattern=r"^[0-9a-fA-F]{24}$",
+    )

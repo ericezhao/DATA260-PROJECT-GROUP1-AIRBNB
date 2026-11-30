@@ -85,3 +85,11 @@ code { font-size: 0.85em; }
 .people li > div { flex: 1; }
 .nav-user { margin-left: auto; display: flex; align-items: center; gap: 0.6rem; }
 .nav-name { text-decoration: none; font-size: 0.92rem; }
+
+.data-table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+.data-table th, .data-table td { text-align: left; padding: 0.45rem 0.4rem; border-bottom: 1px solid var(--border); }
+.bar-row { display: grid; grid-template-columns: minmax(6rem, 9rem) 1fr auto; gap: 0.5rem; align-items: center; margin: 0.3rem 0; }
+.bar-track { background: var(--border); border-radius: 999px; height: 8px; overflow: hidden; }
+.bar-fill { background: var(--accent); height: 8px; border-radius: 999px; }
+.timeline { margin: 0.5rem 0 0; padding-left: 1.2rem; }
+.timeline li { margin: 0.35rem 0; }
