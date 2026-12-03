@@ -104,6 +104,20 @@ function GuestView({ days }) {
           />
           <h3>Bookings</h3>
           <Bars rows={data.bookings_last_30_days || []} labelKey="date" valueKey="count" />
+          <h3>Saved properties</h3>
+          <table className="data-table">
+            <thead><tr><th>Date</th><th>Saved</th><th>Unsaved</th></tr></thead>
+            <tbody>
+              {(data.saved_property_activity || []).map((row) => (
+                <tr key={row.date}>
+                  <td>{row.date}</td>
+                  <td>{row.saved}</td>
+                  <td>{row.unsaved}</td>
+                </tr>
+              ))}
+              {!data.saved_property_activity?.length && <tr><td colSpan="3">No save activity in this window yet.</td></tr>}
+            </tbody>
+          </table>
         </>
       )}
     </Panel>
@@ -133,6 +147,16 @@ function HostView({ days }) {
             />
             <h3>Revenue</h3>
             <Bars rows={(data.revenue_trend || []).map((row) => ({ date: row.date, value: row.revenue }))} labelKey="date" valueKey="value" />
+            <h3>Cancellations</h3>
+            <Bars
+              rows={Object.entries(data.cancellations || {}).map(([label, value]) => ({ label, value }))}
+              labelKey="label" valueKey="value"
+            />
+            <h3>Rating trend</h3>
+            <Bars
+              rows={(data.rating_trend || []).map((row) => ({ month: row.month, value: row.rating }))}
+              labelKey="month" valueKey="value"
+            />
           </>
         )}
       </Panel>
@@ -200,7 +224,7 @@ function TraceLookup() {
             {state.data.steps.map((step, index) => (
               <li key={`${step.timestamp}-${step.event_type}-${index}`}>
                 <strong>{step.event_type}</strong>
-                <span className="muted"> {step.service} · {step.status} · {step.timestamp}</span>
+                <span className="muted"> {step.service} · {step.status} · {step.latency_ms ?? '—'} ms · {step.timestamp}</span>
               </li>
             ))}
           </ol>
@@ -247,6 +271,21 @@ function AdminView({ days }) {
             ]} />
             <h3>Votes</h3>
             <Bars rows={Object.entries(data.votes || {}).map(([label, value]) => ({ label, value }))} labelKey="label" valueKey="value" />
+            <h3>Human approval</h3>
+            <Bars
+              rows={Object.entries(data.approval_categories || {}).map(([label, value]) => ({ label, value }))}
+              labelKey="label" valueKey="value"
+            />
+            <h3>Agent publication timeline</h3>
+            {(data.publication_timeline || []).length === 0 && <p className="muted">No debate events in this window yet.</p>}
+            <ol className="timeline">
+              {(data.publication_timeline || []).map((step, index) => (
+                <li key={`${step.trace_id}-${step.round}-${index}`}>
+                  <strong>{step.agent || 'agent'}</strong>
+                  <span className="muted"> round {step.round} · {step.ms_from_start} ms · {step.trace_id}</span>
+                </li>
+              ))}
+            </ol>
           </>
         )}
       </Panel>

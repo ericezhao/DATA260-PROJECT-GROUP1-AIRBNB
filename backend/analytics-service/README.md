@@ -8,6 +8,9 @@
 
 Dashboards are computed from stored events. They do not return hard-coded sample numbers.
 
+Schema, indexes, and sample documents: [`docs/schema/analytics-service.md`](../../docs/schema/analytics-service.md).
+Load, Kafka scaling, and retry measurements: [`docs/analytics-performance.md`](../../docs/analytics-performance.md).
+
 ## Run
 
 ```bash
