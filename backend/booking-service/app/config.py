@@ -15,6 +15,10 @@ class Settings(InfraSettings):
     service_owner: str = "Venkata Sai Bhavana Yarrapragada"
     port: int = Field(default=8121, validation_alias="BOOKING_SERVICE_PORT")
 
+    property_service_url: str = Field(
+        default="http://localhost:8111", validation_alias="PROPERTY_SERVICE_URL",
+    )
+
     # External systems this service is expected to use. Only probed by
     # GET /health/dependencies, never by GET /health.
     dependencies: tuple[str, ...] = ('mysql', 'redis', 'kafka')

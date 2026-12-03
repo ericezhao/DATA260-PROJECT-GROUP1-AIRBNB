@@ -1,5 +1,6 @@
 from datetime import date, datetime, timezone
 from os import getenv
+from bson import ObjectId
 from uuid import uuid4
 
 import httpx
@@ -10,6 +11,7 @@ from shared.kafka.producer import EnvelopeProducer
 from app.database.connection import get_mongo_db
 from app.schemas.messaging import (
     CreateReviewRequest,
+    GetReviewRequest,
     GetThreadRequest,
     ListMessagesRequest,
     MarkMessagesReadRequest,
@@ -20,6 +22,7 @@ from app.schemas.messaging import (
 from app.services import messaging as messaging_service
 from shared.auth import CurrentUser
 from shared.errors import AppError
+from shared.kafka.envelope import EventEnvelope
 
 PROPERTY_SERVICE_URL = getenv(
     "PROPERTY_SERVICE_URL",
@@ -29,6 +32,11 @@ PROPERTY_SERVICE_URL = getenv(
 BOOKING_SERVICE_URL = getenv(
     "BOOKING_SERVICE_URL",
     "http://localhost:8121",
+).rstrip("/")
+
+USER_SERVICE_URL = getenv(
+    "USER_SERVICE_URL",
+    "http://localhost:8101",
 ).rstrip("/")
 
 def _call_service(url: str, body: dict, authorization: str | None) -> dict:
@@ -51,12 +59,30 @@ def _call_service(url: str, body: dict, authorization: str | None) -> dict:
         ) from exc
 
     if response.status_code >= 400:
-        if response.status_code == 404:
-            raise AppError(404, "RESOURCE_NOT_FOUND", "The requested resource was not found.")
+        try:
+            error = response.json().get("error", {})
+        except ValueError:
+            error = {}
+
+        status_code = response.status_code
+        error_code = error.get("code", "DEPENDENCY_ERROR")
+        error_message = error.get(
+            "message",
+            "The dependent service returned an error.",
+        )
+
+        if (
+            status_code == 403
+            and error_code == "NOT_RESERVATION_PARTY"
+        ):
+            error_code = "THREAD_NOT_ALLOWED"
+            error_message = "You are not allowed to open this thread."
+
         raise AppError(
-            503,
-            "SERVICE_UNAVAILABLE",
-            "A required service returned an error.",
+            status_code,
+            error_code,
+            error_message,
+            fields=error.get("fields"),
         )
 
     return response.json().get("data", {})
@@ -427,9 +453,9 @@ def _publish_message_sent(
     user: CurrentUser,
     is_first_guest_message: bool,
     reply_to_guest_message_at: str | None,
+    property_id: int,
+    trace_id: str | None = None,
 ) -> None:
-    message_timestamp = message["timestamp"].isoformat()
-
     event = new_event(
         "message.sent",
         source_service=settings.service_name,
@@ -437,11 +463,14 @@ def _publish_message_sent(
         entity_type="message",
         entity_id=message["message_id"],
         idempotency_key=f"message.sent:{message['message_id']}",
+        trace_id=trace_id,
         payload={
+            "message_id": message["message_id"],
             "thread_id": message["thread_id"],
+            "property_id": property_id,
             "sender_id": message["sender_id"],
             "receiver_id": message["receiver_id"],
-            "timestamp": message_timestamp,
+            "timestamp": message["timestamp"].isoformat(),
             "is_first_guest_message": is_first_guest_message,
             "reply_to_guest_message_at": reply_to_guest_message_at,
         },
@@ -465,6 +494,7 @@ def send_message(
     payload: SendMessageRequest,
     user: CurrentUser,
     idempotency_key: str,
+    trace_id: str | None = None,
 ) -> tuple[dict, bool]:
     if not payload.message_text.strip():
         raise AppError(
@@ -561,14 +591,60 @@ def send_message(
     }
 
     messages.insert_one(message.copy())
+
+    threads.update_one(
+        {"thread_id": payload.thread_id},
+        {"$inc": {"unread_count": 1}},
+    )
+
     _publish_message_sent(
     message,
     user,
     is_first_guest_message,
     reply_to_guest_message_at,
+    property_id=thread["property_id"],
+    trace_id=trace_id,
 )
-
     return message, True
+
+def _publish_review_created(
+    review: dict,
+    user: CurrentUser,
+    trace_id: str | None = None,
+) -> None:
+    event = new_event(
+        "review.created",
+        source_service=settings.service_name,
+        actor_id=user.actor_id,
+        entity_type="review",
+        entity_id=review["review_id"],
+        idempotency_key=f"review.created:{review['review_id']}",
+        trace_id=trace_id,
+        payload={
+            "review_id": review["review_id"],
+            "reservation_id": review["reservation_id"],
+            "property_id": review["property_id"],
+            "guest_id": review["guest_id"],
+            "host_id": review["host_id"],
+            "rating": review["rating"],
+            "review_text": review["review_text"],
+            "created_datetime": review["created_datetime"].isoformat(),
+        },
+    )
+
+    producer = EnvelopeProducer(
+        settings.kafka_bootstrap_servers,
+        client_id="messaging-review-service",
+    )
+
+    try:
+        producer.publish(
+            "review.created",
+            event,
+            key=str(review["property_id"]),
+        )
+    finally:
+        producer.close()
 
 def mark_messages_read(
     payload: MarkMessagesReadRequest,
@@ -669,6 +745,7 @@ def mark_messages_read(
 def create_review(
     payload: CreateReviewRequest,
     user: CurrentUser,
+    trace_id: str | None = None,
 ) -> dict:
     db = get_mongo_db()
     eligibility = db["review_eligibility"]
@@ -722,7 +799,7 @@ def create_review(
         )
 
     review = {
-        "review_id": uuid4().hex,
+        "review_id": str(ObjectId()),
         "reservation_id": reservation_id,
         "property_id": eligible_stay["property_id"],
         "guest_id": guest_id,
@@ -735,5 +812,84 @@ def create_review(
     }
 
     reviews.insert_one(review.copy())
-
+    _publish_review_created(
+        review,
+        user,
+        trace_id=trace_id,
+    )
     return review
+
+def get_review(
+    payload: GetReviewRequest,
+    user: CurrentUser,
+    authorization: str | None = None,
+) -> dict:
+    db = get_mongo_db()
+    review = db["reviews"].find_one(
+        {"review_id": payload.review_id},
+        {"_id": 0},
+    )
+
+    if review is None:
+        raise AppError(
+            404,
+            "REVIEW_NOT_FOUND",
+            "The requested review was not found.",
+        )
+
+    guest_name = review.get("guest_name")
+
+    if not guest_name:
+        try:
+            response = httpx.post(
+                f"{USER_SERVICE_URL}/api/v1/guests/get",
+                json={"guest_id": review["guest_id"]},
+                headers={"Authorization": authorization} if authorization else {},
+                timeout=5.0,
+            )
+
+            if response.status_code == 200:
+                guest = response.json().get("data", {})
+                first_name = guest.get("first_name", "")
+                last_name = guest.get("last_name", "")
+                guest_name = f"{first_name} {last_name}".strip()
+        except httpx.RequestError:
+            guest_name = None
+
+    return {
+        "review_id": review["review_id"],
+        "property_id": review["property_id"],
+        "guest_name": guest_name,
+        "rating": review["rating"],
+        "review_text": review["review_text"],
+        "created_datetime": review["created_datetime"],
+        "response_text": review.get("response_text"),
+        "responded_datetime": review.get("responded_datetime"),
+    }
+
+def handle_booking_event(event: EventEnvelope) -> None:
+    payload = event.payload
+    eligibility = get_mongo_db()["review_eligibility"]
+
+    reservation_id = str(payload["reservation_id"])
+
+    if event.event_type == "booking.approved":
+        eligibility.update_one(
+            {"reservation_id": reservation_id},
+            {
+                "$set": {
+                    "reservation_id": reservation_id,
+                    "property_id": payload["property_id"],
+                    "guest_id": payload["guest_id"],
+                    "host_id": payload.get("host_id"),
+                    "check_in": payload["check_in"],
+                    "check_out": payload["check_out"],
+                }
+            },
+            upsert=True,
+        )
+
+    elif event.event_type == "booking.cancelled":
+        eligibility.delete_one(
+            {"reservation_id": reservation_id}
+        )

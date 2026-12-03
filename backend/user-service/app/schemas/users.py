@@ -89,6 +89,7 @@ class GuestCreate(StrictModel):
     password: str = Field(max_length=128)
     phone: Optional[str] = None
     location: str = Field(min_length=1, max_length=120)
+    bio: Optional[str] = Field(default=None, max_length=500)
     preferences: Optional[Preferences] = None
 
     _e = field_validator("email")(_email)
@@ -118,6 +119,7 @@ class GuestUpdate(StrictModel):
     email: Optional[str] = None
     phone: Optional[str] = None
     location: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    bio: Optional[str] = Field(default=None, max_length=500)
     profile_photo_url: Optional[str] = Field(default=None, max_length=255)
     preferences: Optional[Preferences] = None
     # Not editable: present only so we can answer 422 FIELD_NOT_EDITABLE.
@@ -232,6 +234,7 @@ class GuestProfileOut(BaseModel):
     location: str
     profile_photo_url: Optional[str] = None
     preferences: Optional[dict] = None
+    bio: Optional[str] = None
     saved_properties_count: Optional[int] = None
     booking_count: Optional[int] = None
     profile_created_datetime: datetime

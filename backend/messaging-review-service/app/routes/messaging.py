@@ -10,6 +10,7 @@ from fastapi import (
 
 from app.schemas.messaging import (
     CreateReviewRequest,
+    GetReviewRequest,
     GetThreadRequest,
     ListMessagesRequest,
     MarkMessagesReadRequest,
@@ -20,6 +21,7 @@ from app.schemas.messaging import (
 
 from app.services.messaging import (
     create_review,
+    get_review,
     get_thread_data,
     list_messages,
     list_threads_by_user,
@@ -61,6 +63,14 @@ class MessageConnectionManager:
         if not connections:
             self.connections.pop(actor_id, None)
 
+    async def send_to_user(self, actor_id: str, message: dict):
+        connections = list(self.connections.get(actor_id, set()))
+
+        for websocket in connections:
+            try:
+                await websocket.send_json(message)
+            except Exception:
+                await self.disconnect(actor_id, websocket)
 
 connection_manager = MessageConnectionManager()
 
@@ -152,7 +162,7 @@ def get_messages(
     return ok(messages, request)
 
 @message_router.post("/send")
-def create_message(
+async def create_message(
     payload: SendMessageRequest,
     request: Request,
     response: Response,
@@ -163,9 +173,16 @@ def create_message(
     user: CurrentUser = Depends(require_role("guest", "host")),
 ):
     message, created = send_message(
-        payload=payload,
-        user=user,
-        idempotency_key=idempotency_key,
+    payload=payload,
+    user=user,
+    idempotency_key=idempotency_key,
+    trace_id=request.headers.get("x-trace-id"),
+)
+
+    if created:
+        await connection_manager.send_to_user(
+            message["receiver_id"],
+            message,
     )
 
     response.status_code = 201 if created else 200
@@ -194,7 +211,22 @@ def create_review_route(
     review = create_review(
         payload=payload,
         user=user,
+        trace_id=request.headers.get("x-trace-id"),
     )
 
     response.status_code = 201
+    return ok(review, request)
+
+@review_router.post("/get")
+def get_review_route(
+    payload: GetReviewRequest,
+    request: Request,
+    user: CurrentUser = Depends(require_role("guest", "host", "admin")),
+):
+    review = get_review(
+        payload=payload,
+        user=user,
+        authorization=request.headers.get("authorization"),
+    )
+
     return ok(review, request)
