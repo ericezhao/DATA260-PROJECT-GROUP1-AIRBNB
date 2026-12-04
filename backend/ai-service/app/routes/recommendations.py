@@ -1,5 +1,5 @@
 #backend/ai-service/app/routes/recommendations.py
-from asyncio import sleep
+from asyncio import wait_for
 from datetime import timezone
 from functools import lru_cache
 from typing import Annotated
@@ -257,6 +257,12 @@ async def stream_debate(websocket: WebSocket, task_id: UUID):
             }:
                 await websocket.close()
                 return
-            await sleep(0.5)
+            # Consume disconnects even when there is no changed snapshot to send.
+            try:
+                message = await wait_for(websocket.receive(), timeout=0.5)
+            except TimeoutError:
+                continue
+            if message['type'] == 'websocket.disconnect':
+                return
     except WebSocketDisconnect:
         return

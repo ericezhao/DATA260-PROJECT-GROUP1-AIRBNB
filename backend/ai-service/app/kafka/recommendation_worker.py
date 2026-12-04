@@ -1,4 +1,5 @@
 # backend/ai-service/app/kafka/recommendation_worker.py
+import hashlib
 import json
 import logging
 import os
@@ -11,8 +12,18 @@ from pymongo.errors import AutoReconnect, ExecutionTimeout
 from pydantic import ValidationError
 
 from app.config import settings
+from app.database.connection import get_redis
 from app.models.recommendation_store import RecommendationStore
-from app.schemas.recommendations import RecommendationDecision, RecommendationRequest
+from app.schemas.recommendations import (
+    GuestRequirements,
+    RecommendationDecision,
+    RecommendationRequest,
+)
+from app.services.recommendation_cache import (
+    read_cached_proposal,
+    recommendation_cache_key,
+    write_cached_proposal,
+)
 from app.services.recommendations import (
     AGENTS,
     build_candidate_snapshot,
@@ -50,6 +61,25 @@ PLAN = [
     ("Collect answers and votes", "challenges", "votes", "matching, risk, fairness"),
     ("Reflect and prepare verdict", "votes and evidence", "checked result", "booking-assistant-chair"),
 ]
+
+
+CACHE_LOGIC_VERSION = "debate-v1"
+CACHE_HIT_PLAN = [
+    ("Reuse the cached recommendation", "matching candidate snapshot",
+     "proposal pending human review", "ai-service"),
+]
+
+
+def cache_key_for_snapshot(snapshot: dict) -> str:
+    requirements = GuestRequirements.model_validate(snapshot["requirements"])
+    serialized = json.dumps(snapshot["listings"], sort_keys=True, separators=(",", ":"))
+    fingerprint = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+    namespace = os.environ.get("AI_BENCHMARK_CACHE_NAMESPACE")
+    if namespace:
+        fingerprint = f"{fingerprint}:benchmark:{namespace}"
+    return recommendation_cache_key(
+        requirements, snapshot_version=fingerprint, logic_version=CACHE_LOGIC_VERSION,
+    )
 
 
 def candidate_pool(requirements):
@@ -194,20 +224,23 @@ class RecommendationWorker:
             raise PermanentError("Task disappeared while recording the debate.")
         self.advance(incoming, task)
 
+    def save_plan(self, incoming: EventEnvelope, steps: list) -> None:
+        self.store.save_plan(UUID(incoming.entity.entity_id), incoming.trace_id, [
+            {"name": name, "input": input_, "expected_output": output,
+             "agent": agent, "status": "pending"}
+            for name, input_, output, agent in steps
+        ])
+
     def start(self, incoming: EventEnvelope, task: dict) -> None:
         if self.messages(task, "ai.parsed"):
             return
 
-        self.store.save_plan(UUID(incoming.entity.entity_id), incoming.trace_id, [
-            {"name": name, "input": input_, "expected_output": output,
-             "agent": agent, "status": "pending"}
-            for name, input_, output, agent in PLAN
-        ])
         # The API route saves the validated request before publishing ai.requests.
         request = RecommendationRequest.model_validate(task["request"])
         try:
             requirements = parse_guest_request(request)
         except (ValueError, ValidationError) as exc:
+            self.save_plan(incoming, PLAN)
             self.publish(incoming, "ai.results", "initial", {
                 "status": "needs_clarification",
                 "authorized": False,
@@ -215,7 +248,24 @@ class RecommendationWorker:
             })
             return
 
-        snapshot = build_candidate_snapshot(requirements, candidate_pool(requirements))
+        task_id = UUID(incoming.entity.entity_id)
+        cached = task.get("cache_selection")
+        if cached is None:
+            snapshot = build_candidate_snapshot(requirements, candidate_pool(requirements))
+            if settings.ai_recommendation_cache_enabled and not task.get("plan"):
+                cached = read_cached_proposal(get_redis(), cache_key_for_snapshot(snapshot))
+            if cached is not None:
+                cached = self.store.save_cache_selection(task_id, cached)
+
+        if cached is not None:
+            self.save_plan(incoming, CACHE_HIT_PLAN)
+            self.store.complete_step(task_id, 0, "verdict_ready")
+            self.publish(incoming, "ai.results", "initial", {
+                **cached, "cache_status": "hit",
+            })
+            return
+
+        self.save_plan(incoming, PLAN)
         self.publish(incoming, "ai.parsed", "snapshot", snapshot)
 
     @staticmethod
@@ -294,8 +344,18 @@ class RecommendationWorker:
             proposal.update(status="failed", recommended_property=None,
                             explanation="The reflection check rejected the result.")
         proposal["reflection"] = reflection
+        cache_enabled = settings.ai_recommendation_cache_enabled
+        proposal["cache_status"] = "miss" if cache_enabled else "disabled"
         self.store.complete_step(task_id, 4, "verdict_ready")
         self.publish(incoming, "ai.results", "initial", proposal)
+
+        if cache_enabled and proposal["status"] == "pending_review":
+            write_cached_proposal(
+                get_redis(),
+                cache_key_for_snapshot(snapshot),
+                {**proposal, "cache_source_trace_id": incoming.trace_id},
+                ttl_seconds=settings.ai_recommendation_cache_ttl_seconds,
+            )
 
     def resolve(self, incoming: EventEnvelope, task_id: UUID, task: dict) -> None:
         decision = RecommendationDecision.model_validate(incoming.payload)

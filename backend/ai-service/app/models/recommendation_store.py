@@ -59,6 +59,18 @@ class RecommendationStore:
             upsert=True,
         )
 
+    def save_cache_selection(self, task_id: UUID, proposal: dict) -> dict:
+        """Pin the chosen cached proposal so a retried publish can reuse it."""
+        self.tasks.update_one(
+            {"_id": str(task_id), "status": "queued",
+             "cache_selection": {"$exists": False}},
+            {"$set": {"cache_selection": proposal}},
+        )
+        task = self.get_task(task_id)
+        if task is None or "cache_selection" not in task:
+            raise ValueError("Could not persist the cached proposal for this task.")
+        return task["cache_selection"]
+
     def save_plan(self, task_id: UUID, trace_id: str, steps: list[dict]) -> None:
         self.tasks.update_one(
             {"_id": str(task_id), "status": "queued", "plan": {"$exists": False}},

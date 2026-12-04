@@ -15,6 +15,9 @@ class Settings(InfraSettings):
     service_owner: str = "Angela Wai"
     port: int = Field(default=8141, validation_alias="AI_SERVICE_PORT")
 
+    ai_recommendation_cache_enabled: bool = False
+    ai_recommendation_cache_ttl_seconds: int = Field(default=300, gt=0)
+
     # External systems this service is expected to use. Only probed by
     # GET /health/dependencies, never by GET /health.
     dependencies: tuple[str, ...] = ('mongodb', 'redis', 'kafka')
