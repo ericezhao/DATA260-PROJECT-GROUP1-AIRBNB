@@ -1,0 +1,225 @@
+{
+ "experiment": "Redis cache invalidation (spec 13.9)",
+ "run_at": "2026-11-29T22:08:38Z",
+ "command": "PYTHONPATH=. .venv/bin/python backend/property-service/experiments/cache_experiment.py --requests 300",
+ "dataset": {
+  "properties": 240,
+  "property_amenities": 1453,
+  "property_photos": 488,
+  "availability_blocks": 60,
+  "active_properties": 230
+ },
+ "machine": {
+  "os": "Darwin 27.2.0 (arm64)",
+  "cpu": "Apple M1",
+  "cpu_cores": 8,
+  "memory_gb": 8.0,
+  "python": "3.13.9",
+  "docker": "29.2.1",
+  "mysql": "8.4 (Docker)",
+  "redis": "7.4 (Docker)",
+  "kafka": "3.9 (Docker, single broker)",
+  "api": "uvicorn, 1 process (./scripts/start-service.sh property-service)"
+ },
+ "hit_miss": [
+  {
+   "endpoint": "search",
+   "x_cache": "MISS",
+   "n": 300,
+   "avg_ms": 13.93,
+   "p50_ms": 13.13,
+   "p95_ms": 19.23,
+   "p99_ms": 29.75,
+   "max_ms": 60.06,
+   "speedup_p50_vs_miss": 1.0
+  },
+  {
+   "endpoint": "search",
+   "x_cache": "HIT",
+   "n": 300,
+   "avg_ms": 7.2,
+   "p50_ms": 7.03,
+   "p95_ms": 9.38,
+   "p99_ms": 12.02,
+   "max_ms": 17.89,
+   "speedup_p50_vs_miss": 1.87
+  },
+  {
+   "endpoint": "detail",
+   "x_cache": "MISS",
+   "n": 300,
+   "avg_ms": 27.73,
+   "p50_ms": 24.87,
+   "p95_ms": 33.77,
+   "p99_ms": 63.74,
+   "max_ms": 466.78,
+   "speedup_p50_vs_miss": 1.0
+  },
+  {
+   "endpoint": "detail",
+   "x_cache": "HIT",
+   "n": 300,
+   "avg_ms": 8.67,
+   "p50_ms": 8.34,
+   "p95_ms": 11.42,
+   "p99_ms": 15.49,
+   "max_ms": 31.17,
+   "speedup_p50_vs_miss": 2.98
+  }
+ ],
+ "stale_check": [
+  {
+   "step": "1 first read",
+   "search_x_cache": "MISS",
+   "search_price": "237.00",
+   "detail_x_cache": "HIT",
+   "detail_price": "237.00",
+   "version": 3
+  },
+  {
+   "step": "2 repeat read (cached)",
+   "search_x_cache": "HIT",
+   "search_price": "237.00",
+   "detail_x_cache": "HIT",
+   "detail_price": "237.00",
+   "version": 3
+  },
+  {
+   "step": "3 host update 237.00 -> 248.00",
+   "update_status": 200,
+   "update_ms": 23.47,
+   "version": 4
+  },
+  {
+   "step": "4 read right after update",
+   "search_x_cache": "MISS",
+   "search_price": "248.00",
+   "detail_x_cache": "MISS",
+   "detail_price": "248.00",
+   "version": 4
+  },
+  {
+   "step": "5 repeat read (cached again)",
+   "search_x_cache": "HIT",
+   "search_price": "248.00",
+   "detail_x_cache": "HIT",
+   "detail_price": "248.00",
+   "version": 4
+  },
+  {
+   "step": "6 after restoring 237.00",
+   "search_x_cache": "MISS",
+   "search_price": "237.00",
+   "detail_x_cache": "MISS",
+   "detail_price": "237.00",
+   "version": 5
+  }
+ ],
+ "invalidation": {
+  "invalidation_redis_ms": {
+   "n": 200,
+   "avg_ms": 1.58,
+   "p50_ms": 1.5,
+   "p95_ms": 2.27,
+   "p99_ms": 3.39,
+   "max_ms": 3.43
+  },
+  "redis_keys_total": 385,
+  "search_keys_present (orphans expire by TTL)": 384
+ },
+ "redis_down": [
+  {
+   "phase": "redis up",
+   "statuses": [
+    200
+   ],
+   "x_cache": [
+    "HIT",
+    "MISS"
+   ],
+   "n": 3,
+   "avg_ms": 12.22,
+   "p50_ms": 10.62,
+   "p95_ms": 19.37,
+   "p99_ms": 20.15,
+   "max_ms": 20.35
+  },
+  {
+   "phase": "redis up (detail)",
+   "statuses": [
+    200
+   ],
+   "x_cache": [
+    "HIT",
+    "MISS"
+   ],
+   "n": 3,
+   "avg_ms": 13.91,
+   "p50_ms": 9.67,
+   "p95_ms": 23.33,
+   "p99_ms": 24.55,
+   "max_ms": 24.85
+  },
+  {
+   "phase": "redis stopped",
+   "statuses": [
+    200
+   ],
+   "x_cache": [
+    "BYPASS"
+   ],
+   "n": 20,
+   "avg_ms": 12.17,
+   "p50_ms": 10.6,
+   "p95_ms": 18.43,
+   "p99_ms": 30.07,
+   "max_ms": 32.98
+  },
+  {
+   "phase": "redis stopped (detail)",
+   "statuses": [
+    200
+   ],
+   "x_cache": [
+    "BYPASS"
+   ],
+   "n": 20,
+   "avg_ms": 21.15,
+   "p50_ms": 19.46,
+   "p95_ms": 29.06,
+   "p99_ms": 32.83,
+   "max_ms": 33.77
+  },
+  {
+   "phase": "redis restarted",
+   "statuses": [
+    200
+   ],
+   "x_cache": [
+    "HIT"
+   ],
+   "n": 3,
+   "avg_ms": 14.31,
+   "p50_ms": 13.8,
+   "p95_ms": 16.77,
+   "p99_ms": 17.03,
+   "max_ms": 17.1
+  },
+  {
+   "phase": "redis restarted (detail)",
+   "statuses": [
+    200
+   ],
+   "x_cache": [
+    "HIT"
+   ],
+   "n": 3,
+   "avg_ms": 15.03,
+   "p50_ms": 15.42,
+   "p95_ms": 16.12,
+   "p99_ms": 16.18,
+   "max_ms": 16.2
+  }
+ ],
+ "header_mismatches": 0
+}

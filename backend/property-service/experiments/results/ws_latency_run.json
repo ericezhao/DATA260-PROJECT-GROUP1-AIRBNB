@@ -1,0 +1,52 @@
+{
+ "experiment": "WebSocket availability notification latency (spec 13.4)",
+ "run_at": "2026-11-29T22:07:52Z",
+ "command": "PYTHONPATH=. .venv/bin/python backend/property-service/experiments/ws_latency.py --events 100 --viewers 5",
+ "dataset": {
+  "properties": 240,
+  "property_amenities": 1453,
+  "property_photos": 488,
+  "availability_blocks": 60,
+  "active_properties": 230
+ },
+ "machine": {
+  "os": "Darwin 27.2.0 (arm64)",
+  "cpu": "Apple M1",
+  "cpu_cores": 8,
+  "memory_gb": 8.0,
+  "python": "3.13.9",
+  "docker": "29.2.1",
+  "mysql": "8.4 (Docker)",
+  "redis": "7.4 (Docker)",
+  "kafka": "3.9 (Docker, single broker)",
+  "api": "uvicorn, 1 process (./scripts/start-service.sh property-service)"
+ },
+ "args": {
+  "events": 100,
+  "viewers": 5,
+  "property_id": 1,
+  "gap": 0.15
+ },
+ "expected_messages": 1000,
+ "received": 1000,
+ "summary": [
+  {
+   "metric": "event -> UI",
+   "n": 1000,
+   "avg_ms": 6.59,
+   "p50_ms": 6.55,
+   "p95_ms": 9.23,
+   "p99_ms": 10.27,
+   "max_ms": 10.7
+  },
+  {
+   "metric": "booking published -> UI",
+   "n": 1000,
+   "avg_ms": 30.41,
+   "p50_ms": 31.07,
+   "p95_ms": 39.91,
+   "p99_ms": 45.53,
+   "max_ms": 135.46
+  }
+ ]
+}

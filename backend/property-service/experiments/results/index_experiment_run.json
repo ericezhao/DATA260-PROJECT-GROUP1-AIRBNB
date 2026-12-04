@@ -1,0 +1,87 @@
+{
+ "experiment": "Index on/off search latency (spec 9)",
+ "run_at": "2026-11-29T22:04:40Z",
+ "command": "PYTHONPATH=. .venv/bin/python backend/property-service/experiments/index_experiment.py --requests 300",
+ "dataset": {
+  "properties": 240,
+  "property_amenities": 1453,
+  "property_photos": 488,
+  "availability_blocks": 60,
+  "active_properties": 230
+ },
+ "machine": {
+  "os": "Darwin 27.2.0 (arm64)",
+  "cpu": "Apple M1",
+  "cpu_cores": 8,
+  "memory_gb": 8.0,
+  "python": "3.13.9",
+  "docker": "29.2.1",
+  "mysql": "8.4 (Docker)",
+  "redis": "7.4 (Docker)",
+  "kafka": "3.9 (Docker, single broker)",
+  "api": "uvicorn, 1 process (./scripts/start-service.sh property-service)"
+ },
+ "scale": 0,
+ "summary": [
+  {
+   "phase": "1 with indexes",
+   "n": 300,
+   "avg_ms": 13.82,
+   "p50_ms": 11.62,
+   "p95_ms": 19.59,
+   "p99_ms": 26.17,
+   "max_ms": 398.09,
+   "server_query_p50_ms": 5.0,
+   "throughput_rps": 72.2,
+   "error_rate_pct": 0.0,
+   "explain_type": "index",
+   "explain_key": "idx_city_status_price",
+   "explain_rows": 1,
+   "explain_extra": "Using where; Using index"
+  },
+  {
+   "phase": "2 indexes dropped",
+   "n": 300,
+   "avg_ms": 13.59,
+   "p50_ms": 11.71,
+   "p95_ms": 25.43,
+   "p99_ms": 32.87,
+   "max_ms": 48.86,
+   "server_query_p50_ms": 5.0,
+   "throughput_rps": 73.5,
+   "error_rate_pct": 0.0,
+   "explain_type": "ALL",
+   "explain_key": null,
+   "explain_rows": 1,
+   "explain_extra": "Using where"
+  },
+  {
+   "phase": "3 recreated",
+   "n": 300,
+   "avg_ms": 12.43,
+   "p50_ms": 11.52,
+   "p95_ms": 18.57,
+   "p99_ms": 22.74,
+   "max_ms": 35.63,
+   "server_query_p50_ms": 5.0,
+   "throughput_rps": 80.2,
+   "error_rate_pct": 0.0,
+   "explain_type": "range",
+   "explain_key": "idx_city_status_price",
+   "explain_rows": 17,
+   "explain_extra": "Using where; Using index"
+  }
+ ],
+ "indexes_at_end": {
+  "properties": [
+   "PRIMARY",
+   "ft_title_description",
+   "idx_city_status_price",
+   "idx_host"
+  ],
+  "property_amenities": [
+   "PRIMARY",
+   "idx_amenity_property"
+  ]
+ }
+}

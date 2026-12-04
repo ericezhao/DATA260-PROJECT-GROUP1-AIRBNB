@@ -24,7 +24,7 @@ export default function GuestProfile({ guestId }) {
 
   function startEdit() {
     setForm({ first_name: profile.first_name, last_name: profile.last_name, email: profile.email,
-      phone: profile.phone || '', location: profile.location, prefs: prefsFromApi(profile.preferences) })
+      phone: profile.phone || '', location: profile.location, bio: profile.bio || '', prefs: prefsFromApi(profile.preferences) })
     setEditing(true)
     setSaved(false)
     setError(null)
@@ -37,7 +37,7 @@ export default function GuestProfile({ guestId }) {
     try {
       await guestApi.update({
         guest_id: guestId, first_name: form.first_name, last_name: form.last_name, email: form.email,
-        phone: form.phone.trim() || null, location: form.location, preferences: prefsToApi(form.prefs),
+        phone: form.phone.trim() || null, location: form.location, bio: form.bio, preferences: prefsToApi(form.prefs),
       })
       await load()
       setEditing(false)
@@ -91,6 +91,7 @@ export default function GuestProfile({ guestId }) {
             <dt>Email</dt><dd>{profile.email}</dd>
             <dt>Phone</dt><dd>{profile.phone || '—'}</dd>
             <dt>Location</dt><dd>{profile.location}</dd>
+            <dt>Bio</dt><dd>{profile.bio || '-'}</dd>
             <dt>Preferred locations</dt><dd>{p.preferred_locations?.join(', ') || '—'}</dd>
             <dt>Max budget</dt><dd>{p.budget_max ? `$${p.budget_max} / night` : '—'}</dd>
             <dt>Amenities</dt><dd>{p.amenities?.map(label).join(', ') || '—'}</dd>
@@ -112,6 +113,9 @@ export default function GuestProfile({ guestId }) {
           <FormField label="Email" name="email" type="email" value={form.email} onChange={set} error={fe('email')} />
           <FormField label="Phone" name="phone" type="tel" placeholder="+14085550101" value={form.phone} onChange={set} error={fe('phone')} />
           <FormField label="Location" name="location" maxLength={120} value={form.location} onChange={set} error={fe('location')} />
+          <FormField label="Bio (optional)" error={fe('bio')}>
+            <textarea name="bio" rows={3} maxLength={500} value={form.bio} onChange={set} />
+          </FormField>
           <PreferencesFields value={form.prefs} onChange={(prefs) => setForm({ ...form, prefs })} errors={error?.fields || {}} />
           <ErrorBanner info={error} />
           <div className="actions">

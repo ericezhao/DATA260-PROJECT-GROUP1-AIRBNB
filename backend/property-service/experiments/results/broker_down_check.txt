@@ -1,0 +1,28 @@
+=== Kafka broker down on publish (API doc 14) ===
+run at  : 2026-11-30T01:37:35Z
+command : PYTHONPATH=. .venv/bin/python backend/property-service/experiments/broker_down_check.py
+dataset : {"properties": 240, "property_amenities": 1453, "property_photos": 488, "availability_blocks": 60, "active_properties": 230}
+machine : {"os": "Darwin 27.2.0 (arm64)", "cpu": "Apple M1", "cpu_cores": 8, "memory_gb": 8.0, "python": "3.13.9", "docker": "29.2.1", "mysql": "8.4 (Docker)", "redis": "7.4 (Docker)", "kafka": "3.9 (Docker, single broker)", "api": "uvicorn, 1 process (./scripts/start-service.sh property-service)"}
+
+[01:37:36.355Z] Kafka before: running / healthy
+[01:37:36.406Z] MySQL before: {"properties": 240, "max_property_id": 240, "property_1": {"nightly_price": "237.00", "version": 1, "updated_datetime": "2025-07-19 14:10:00"}, "rows_titled_broker_check": 0}
+[01:37:39.528Z] docker stop data260-g1-kafka -> exited / unhealthy
+
+[01:37:39.646Z] POST /api/v1/properties/create  -> HTTP 503 in 57 ms
+    {"error":{"code":"BROKER_UNAVAILABLE","message":"Event broker unavailable. Nothing was saved; please try again.","fields":null},"meta":{"request_id":"1c1f40d5-64eb-47c4-a82c-2f353180b338","trace_id":"62c672b9-7781-4ff7-9475-278df021cfd1"}}
+[01:37:39.673Z] POST /api/v1/properties/update {"property_id": 1, "version": 1, "nightly_price": "238.00"} -> HTTP 503 in 27 ms
+    {"error":{"code":"BROKER_UNAVAILABLE","message":"Event broker unavailable. Nothing was saved; please try again.","fields":null},"meta":{"request_id":"151ac2cf-501c-4887-86f6-1e38122d5c6d","trace_id":"1b3ffec6-8a51-4b25-9d1b-fce7457c1f9a"}}
+
+[01:37:39.703Z] MySQL after : {"properties": 240, "max_property_id": 240, "property_1": {"nightly_price": "237.00", "version": 1, "updated_datetime": "2025-07-19 14:10:00"}, "rows_titled_broker_check": 0}
+    nothing stored: True (row count, max id, property 1 price/version/updated_datetime unchanged; no 'Broker check' row)
+
+[01:37:40.215Z] docker start data260-g1-kafka
+[01:37:47.659Z] Kafka after : running / healthy
+
+[01:37:47.882Z] POST /api/v1/properties/create  -> HTTP 201 in 196 ms
+    {"data":{"property_id":242,"host_id":501,"status":"active","version":1,"created_datetime":"2026-11-30T01:37:47Z"},"meta":{"request_id":"634a5eae-ae12-4118-870e-69b2584be901","trace_id":"1a1ba6e9-0bfb-4810-8b52-a58b120b17f0"}}
+[01:37:56.011Z] property.created on Kafka: partition 2 offset 2 key 242
+    payload {"property_id": 242, "host_id": 501, "city": "San Jose", "property_type": "condo", "nightly_price": "150.00", "capacity": 2, "status": "active"}
+
+cleanup: listing 242 removed; properties AUTO_INCREMENT reset to 241
+RESULT: PASS
