@@ -5,13 +5,11 @@ from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 from statistics import mean
-from uuid import uuid4
 
 from app.schemas.recommendations import RecommendationRequest
 from app.services.recommendations import (
-    AGENTS, AUDIT, MATCH, build_candidate_snapshot, cast_vote,
-    explain_result, independent_opinion, parse_guest_request,
-    plan_challenge, reflect_on_result,
+    AGENTS, AUDIT, MATCH, build_candidate_snapshot, independent_opinion,
+    local_debate, parse_guest_request,
 )
 
 
@@ -37,18 +35,6 @@ def baseline(requirements, listings):
     return [
         row["property_id"] for row in sorted(listings, key=lambda r: (-score(r), r["property_id"]))
     ]
-
-
-def local_debate(snapshot, agents):
-    def envelope(payload):
-        return {"event_id": str(uuid4()), "payload": payload}
-
-    opinions = {agent: envelope(independent_opinion(agent, snapshot)) for agent in agents}
-    challenge = envelope(plan_challenge(opinions))
-    votes = {agent: envelope(cast_vote(agent, opinions, challenge)) for agent in agents}
-    result = explain_result(snapshot, challenge, votes, opinions)
-    reflection = reflect_on_result(snapshot, result, [*opinions.values(), challenge, *votes.values()])
-    return result, reflection
 
 
 def metrics(ranking, truth, missing_rank):

@@ -4,6 +4,7 @@ from collections import defaultdict
 from dataclasses import asdict, dataclass
 from datetime import date, timedelta
 from decimal import Decimal
+from uuid import uuid4
 
 from app.schemas.recommendations import (
     GuestRequirements,
@@ -440,3 +441,31 @@ def reflect_on_result(snapshot, proposal, messages):
         ],
         "conflicts": proposal["dissent"],
     }
+
+
+def local_debate(snapshot, agents):
+    """Run the debate and reflection in the calling process."""
+
+    def envelope(payload):
+        return {"event_id": str(uuid4()), "payload": payload}
+
+    opinions = {agent: envelope(independent_opinion(agent, snapshot)) for agent in agents}
+    challenge = envelope(plan_challenge(opinions))
+    votes = {agent: envelope(cast_vote(agent, opinions, challenge)) for agent in agents}
+    result = explain_result(snapshot, challenge, votes, opinions)
+    reflection = reflect_on_result(snapshot, result, [*opinions.values(), challenge, *votes.values()])
+    return result, reflection
+
+
+def recommend_synchronously(request: RecommendationRequest, listings: list[dict]) -> dict:
+    """Run the cache-off benchmark path with the caller's property pool."""
+    requirements = parse_guest_request(request)
+    snapshot = build_candidate_snapshot(requirements, listings)
+    proposal, reflection = local_debate(snapshot, AGENTS)
+    if reflection["decision"] == "reject":
+        proposal.update(
+            status="failed",
+            recommended_property=None,
+            explanation="The reflection check rejected the result.",
+        )
+    return {**proposal, "reflection": reflection, "cache_status": "disabled"}

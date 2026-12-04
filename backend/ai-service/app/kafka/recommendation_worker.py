@@ -74,6 +74,9 @@ def cache_key_for_snapshot(snapshot: dict) -> str:
     requirements = GuestRequirements.model_validate(snapshot["requirements"])
     serialized = json.dumps(snapshot["listings"], sort_keys=True, separators=(",", ":"))
     fingerprint = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+    namespace = os.environ.get("AI_BENCHMARK_CACHE_NAMESPACE")
+    if namespace:
+        fingerprint = f"{fingerprint}:benchmark:{namespace}"
     return recommendation_cache_key(
         requirements, snapshot_version=fingerprint, logic_version=CACHE_LOGIC_VERSION,
     )
