@@ -1,0 +1,23 @@
+{
+  "configuration": "B+S",
+  "cache_status": "enabled",
+  "properties": 2000,
+  "search_cases": 1,
+  "requests": 50,
+  "workers": 1,
+  "wall_seconds": 0.059,
+  "requests_per_second": 849.25,
+  "p50_latency_ms": 0.56,
+  "statuses": {
+    "pending_review": 50
+  },
+  "cache_hits": 49,
+  "cache_misses": 1,
+  "cache_hit_rate_percent": 98.0,
+  "p50_latency_ms_by_cache_status": {
+    "miss": 28.93,
+    "hit": 0.56
+  },
+  "cache_start": "cold",
+  "cache_ttl_seconds": 300
+}

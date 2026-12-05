@@ -12,20 +12,20 @@
       "consumers": 1,
       "messages": 60000,
       "read": 60000,
-      "join_s": 0.558,
-      "drain_s": 0.31,
-      "elapsed_s": 0.868,
-      "messages_per_s": 193254.7
+      "join_s": 0.465,
+      "drain_s": 0.318,
+      "elapsed_s": 0.782,
+      "messages_per_s": 188973.2
     },
     {
       "group": "scale-three",
       "consumers": 3,
       "messages": 60000,
       "read": 60000,
-      "join_s": 0.544,
-      "drain_s": 0.107,
-      "elapsed_s": 0.652,
-      "messages_per_s": 559501.6
+      "join_s": 0.567,
+      "drain_s": 0.105,
+      "elapsed_s": 0.672,
+      "messages_per_s": 573007.8
     }
   ]
 }

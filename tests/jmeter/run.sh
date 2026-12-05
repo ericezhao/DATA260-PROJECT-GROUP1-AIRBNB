@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Run the analytics JMeter plans at 1, 5, 10, 20, and 100 threads, then the Kafka
 # scaling and retry/dead-letter measurements.
-# The 100-thread run uses 100 loops (10,000 requests) and a 10-second ramp.
+# The 100-thread run uses 100 loops (10,000 requests).
+# Dashboard ramps in 10 seconds. Ingest ramps in 30 seconds so the client
+# does not run out of local ports.
 # Usage, from the repository root: ./tests/jmeter/run.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -16,8 +18,9 @@ PROPS="$ROOT/tests/jmeter/user.properties"
 
 curl -sf "http://127.0.0.1:8151/health" >/dev/null
 
-TOKEN_SERVICE="$(PYTHONPATH="$ROOT/backend/analytics-service:$ROOT" "$ROOT/.venv/bin/python" -c 'from shared.auth import create_access_token; print(create_access_token("jmeter", "service"))')"
-TOKEN_ADMIN="$(PYTHONPATH="$ROOT/backend/analytics-service:$ROOT" "$ROOT/.venv/bin/python" -c 'from shared.auth import create_access_token; print(create_access_token(1, "admin"))')"
+# The 100-thread dashboard can run longer than the default JWT lifetime.
+TOKEN_SERVICE="$(PYTHONPATH="$ROOT/backend/analytics-service:$ROOT" "$ROOT/.venv/bin/python" -c 'from shared.auth import create_access_token; print(create_access_token("jmeter", "service", expires_minutes=180))')"
+TOKEN_ADMIN="$(PYTHONPATH="$ROOT/backend/analytics-service:$ROOT" "$ROOT/.venv/bin/python" -c 'from shared.auth import create_access_token; print(create_access_token(1, "admin", expires_minutes=180))')"
 
 run_plan() {
   local name="$1" plan="$2" token="$3" threads="$4" loops="${5:-25}" ramp="${6:-1}"
@@ -35,7 +38,7 @@ for threads in 1 5 10 20; do
   run_plan ingest ingest.jmx "$TOKEN_SERVICE" "$threads"
 done
 run_plan dashboard dashboard.jmx "$TOKEN_ADMIN" 100 100 10
-run_plan ingest ingest.jmx "$TOKEN_SERVICE" 100 100 10
+run_plan ingest ingest.jmx "$TOKEN_SERVICE" 100 100 30
 
 PY="$ROOT/.venv/bin/python"
 "$PY" "$ROOT/tests/jmeter/summarize.py" "$OUT/dashboard.json" \

@@ -10,6 +10,9 @@ from shared.kafka.topics import DLQ_SUFFIX
 
 logger = logging.getLogger("shared.kafka.producer")
 
+# A 10,000-listing candidate snapshot is about 1.8 MB. The broker default is 1 MB.
+MAX_RECORD_BYTES = 4 * 1024 * 1024
+
 
 class EnvelopeProducer:
     def __init__(self, bootstrap_servers: str, client_id: str = "g1-producer"):
@@ -20,6 +23,7 @@ class EnvelopeProducer:
             client_id=client_id,
             acks="all",
             retries=3,
+            max_request_size=MAX_RECORD_BYTES,
         )
 
     def publish(

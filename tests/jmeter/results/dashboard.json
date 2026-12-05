@@ -4,11 +4,11 @@
     "samples": 25,
     "success": 25,
     "errors": 0,
-    "duration_s": 5.867,
-    "throughput_per_s": 4.26,
-    "p50_ms": 243.0,
-    "p95_ms": 255.0,
-    "p99_ms": 263.6,
+    "duration_s": 16.004,
+    "throughput_per_s": 1.56,
+    "p50_ms": 647.0,
+    "p95_ms": 775.2,
+    "p99_ms": 856.6,
     "label": "1"
   },
   {
@@ -16,11 +16,11 @@
     "samples": 125,
     "success": 125,
     "errors": 0,
-    "duration_s": 5.989,
-    "throughput_per_s": 20.87,
-    "p50_ms": 227.0,
-    "p95_ms": 242.8,
-    "p99_ms": 259.8,
+    "duration_s": 24.228,
+    "throughput_per_s": 5.16,
+    "p50_ms": 954.0,
+    "p95_ms": 1215.4,
+    "p99_ms": 1307.3,
     "label": "5"
   },
   {
@@ -28,11 +28,11 @@
     "samples": 250,
     "success": 250,
     "errors": 0,
-    "duration_s": 5.95,
-    "throughput_per_s": 42.02,
-    "p50_ms": 224.5,
-    "p95_ms": 253.0,
-    "p99_ms": 268.0,
+    "duration_s": 50.404,
+    "throughput_per_s": 4.96,
+    "p50_ms": 2063.5,
+    "p95_ms": 2282.6,
+    "p99_ms": 2592.2,
     "label": "10"
   },
   {
@@ -40,11 +40,11 @@
     "samples": 500,
     "success": 500,
     "errors": 0,
-    "duration_s": 6.28,
-    "throughput_per_s": 79.62,
-    "p50_ms": 189.5,
-    "p95_ms": 285.0,
-    "p99_ms": 311.0,
+    "duration_s": 115.365,
+    "throughput_per_s": 4.33,
+    "p50_ms": 4636.0,
+    "p95_ms": 5987.1,
+    "p99_ms": 7627.7,
     "label": "20"
   }
 ]

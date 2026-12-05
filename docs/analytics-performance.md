@@ -15,31 +15,31 @@ The runs used the local macOS development machine, Homebrew JMeter 5.6.3, and `J
 | `tests/jmeter/ingest.jmx` | `POST /api/v1/events/ingest` | service JWT | one `ui.property_viewed` envelope, written to `event_log` |
 | `tests/jmeter/dashboard.jmx` | `GET /api/v1/analytics/platform/dashboard` | admin JWT | counts events, logs, dead letters, and Kafka consumer lag |
 
-Thread counts 1, 5, 10, and 20 use 25 loops and a 1-second ramp. The 100-thread run uses 100 loops and a 10-second ramp, so each plan sends 10,000 requests. `run.sh` deletes the `.jtl` first because JMeter appends.
+Thread counts 1, 5, 10, and 20 use 25 loops and a 1-second ramp. The 100-thread run uses 100 loops, so each plan sends 10,000 requests. The dashboard ramps for 10 seconds. Ingest ramps for 30 seconds; a 10-second ramp opened sockets faster than the machine could recycle local ports and part of that run failed in the client before it reached the API. `run.sh` deletes the `.jtl` first because JMeter appends. Tokens last 180 minutes because the 100-thread dashboard runs longer than the 30-minute default.
 
 ## Ingest
 
 | Threads | Samples | Errors | Throughput (req/s) | p50 (ms) | p95 (ms) | p99 (ms) |
 |---|---|---|---|---|---|---|
-| 1 | 25 | 0 | 252.53 | 3 | 4 | 17.7 |
-| 5 | 125 | 0 | 149.70 | 3 | 4 | 7 |
-| 10 | 250 | 0 | 268.24 | 3 | 5 | 8 |
-| 20 | 500 | 0 | 506.59 | 4 | 6 | 17 |
-| 100 | 10,000 | 0 | 704.67 | 47 | 77 | 104 |
+| 1 | 25 | 0 | 141.24 | 6 | 9.8 | 26.7 |
+| 5 | 125 | 0 | 140.45 | 5 | 7 | 10 |
+| 10 | 250 | 0 | 258.53 | 4 | 6 | 7 |
+| 20 | 500 | 0 | 495.05 | 7 | 11 | 16 |
+| 100 | 10,000 | 0 | 333.08 | 4 | 6 | 7 |
 
-Ingest stays a single MongoDB insert plus the unique idempotency-key check. Throughput rises as more threads keep that insert busy. At 100 threads the tail moves from a few milliseconds to about 100 ms: the process and MongoDB are still accepting every request, but each request waits longer behind the others. Error rate is 0. A duplicate `idempotency_key` is counted as accepted, not as an error, because the event is already stored.
+Ingest stays a single MongoDB insert plus the unique idempotency-key check. Throughput rises from 1 thread to 20. The 100-thread row is lower, at 333.08 req/s, because that run used a 30-second ramp and the clock includes the ramp. The server still accepted every request: p50 stayed at 4 ms and the error count is 0. A duplicate `idempotency_key` is counted as accepted, not as an error, because the event is already stored.
 
 ## Platform dashboard
 
 | Threads | Samples | Errors | Throughput (req/s) | p50 (ms) | p95 (ms) | p99 (ms) |
 |---|---|---|---|---|---|---|
-| 1 | 25 | 0 | 4.26 | 243 | 255 | 263.6 |
-| 5 | 125 | 0 | 20.87 | 227 | 242.8 | 259.8 |
-| 10 | 250 | 0 | 42.02 | 224.5 | 253 | 268 |
-| 20 | 500 | 0 | 79.62 | 189.5 | 285 | 311 |
-| 100 | 10,000 | 0 | 68.89 | 1183 | 2382 | 2437 |
+| 1 | 25 | 0 | 1.56 | 647 | 775.2 | 856.6 |
+| 5 | 125 | 0 | 5.16 | 954 | 1215.4 | 1307.3 |
+| 10 | 250 | 0 | 4.96 | 2063.5 | 2282.6 | 2592.2 |
+| 20 | 500 | 0 | 4.33 | 4636 | 5987.1 | 7627.7 |
+| 100 | 10,000 | 0 | 5.66 | 21435.5 | 34948.4 | 38605.2 |
 
-The dashboard reads `event_log`, `service_logs`, and `dlq_records` for the window, then asks Kafka for consumer lag. That is a much larger request than one insert, which is why one thread is already near 250 ms. Up to 20 threads, throughput climbs and the median stays under 250 ms. At 100 threads, throughput falls from 79.62 to 68.89 req/s and the median jumps past a second. The API is saturated: more threads add queueing instead of more completed work. This is the bottleneck for a live demo of the platform page. Ingest is not.
+The dashboard reads `event_log`, `service_logs`, and `dlq_records` for the window, then asks Kafka for consumer lag. That is a much larger request than one insert. One thread is already 647 ms. More threads do not raise throughput: it stays around 4 to 6 req/s while the median grows from under a second to 21 seconds at 100 threads. The calls queue behind each other. This re-run found about 12,000 documents already in `event_log`, so these dashboard numbers are slower than the earlier run on a smaller log. Error count is 0. This is the bottleneck for a live demo of the platform page. Ingest is not.
 
 ## Kafka consumers: one versus three
 
@@ -47,8 +47,8 @@ The dashboard reads `event_log`, `service_logs`, and `dlq_records` for the windo
 
 | Consumers in one group | Read | Join (s) | Drain (s) | Messages/s |
 |---|---|---|---|---|
-| 1 | 60,000 | 0.558 | 0.310 | 193,254.7 |
-| 3 | 60,000 | 0.544 | 0.107 | 559,501.6 |
+| 1 | 60,000 | 0.465 | 0.318 | 188,973.2 |
+| 3 | 60,000 | 0.567 | 0.105 | 573,007.8 |
 
 Three consumers finish the same backlog in about a third of the drain time because each owns one partition. One consumer has to read all three. The publish step sets `partition = i % 3`. A key hash on this run left a partition empty, so the three-consumer case was not a fair split until the partition was set explicitly. The clock excludes the join wait. A first poll that both joins and reads would make the rate look higher than the drain alone.
 
@@ -67,6 +67,19 @@ A handler that raises a transient error waits 1 second, retries, waits 2 seconds
 
 ## What the demonstration uses
 
-The live demo uses this same local stack: analytics API on 8151, MongoDB `airbnb_group1`, Kafka on 9091. The ingest path is the one that still has headroom at 100 threads (704.67 req/s, 0 errors). The platform dashboard is the path that queues (68.89 req/s, p50 1183 ms). Kafka evidence for scaling is the 1-consumer versus 3-consumer drain of `scale.bench`, not a fourth HTTP configuration.
+The live demo uses this same local stack: analytics API on 8151, MongoDB `airbnb_group1`, Kafka on 9091. Ingest at 100 threads still has headroom (333.08 req/s, p50 4 ms, 0 errors). The platform dashboard is the path that queues (5.66 req/s, p50 21.4 s). Kafka evidence for scaling is the 1-consumer versus 3-consumer drain of `scale.bench`. The recommendation comparison is the separate 10,000-listing table below.
 
-Property-search cache numbers and a semantic-cache comparison are separate experiments. They are not produced by `run.sh` and are not reported here.
+## Recommendation configurations
+
+Angela's benchmark is `backend/ai-service/tools/benchmark_recommendations.py`. The cache is her Redis recommendation cache. These four runs used the same guest request, repeated 50 times, one worker, and a 10,000-listing pool (`tests/jmeter/ai-config/pool-10000.json`). The broker and the shared producer accept a record up to 4 MB, which is what lets the worker publish that snapshot on `ai.parsed`.
+
+B and B+S run in-process. B+S+K and B+S+K+Other use the AI API on port 8141 and the recommendation worker with `AI_RECOMMENDATION_CACHE_ENABLED=true`. Each cached run started cold: one miss, then 49 hits. The miss column is that single request, not a median of many misses.
+
+| Configuration | What it adds | req/s | p50 (ms) | Miss (ms) | Hit p50 (ms) |
+|---|---|---|---|---|---|
+| B | debate, no cache | 3.76 | 263.21 | — | — |
+| B+S | Redis recommendation cache | 143.42 | 0.94 | 290.73 | 0.94 |
+| B+S+K | same cache, Kafka, HTTP polling every 100 ms | 5.93 | 128.15 | 2138.41 | 128.14 |
+| B+S+K+Other | Kafka result delivered over WebSocket | 1.64 | 539.85 | 3892.90 | 539.61 |
+
+On 10,000 listings the uncached debate takes about 263 ms. A cache hit drops that to 0.94 ms, so B+S is much faster than B. Putting the same cached result behind Kafka adds a round trip: a hit is 128 ms with HTTP polling and 540 ms over the WebSocket. Raw JSON is `tests/jmeter/results/config-10000-B.json`, `config-10000-B+S.json`, `config-10000-B+S+K.json`, and `config-10000-B+S+K+Other.json`.

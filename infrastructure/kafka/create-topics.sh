@@ -11,7 +11,8 @@ while IFS= read -r topic || [ -n "$topic" ]; do
   [[ -z "$topic" || "$topic" == \#* ]] && continue
   for t in "$topic" "$topic.dlq"; do
     "$KT" --bootstrap-server "$BOOTSTRAP" --create --if-not-exists \
-      --topic "$t" --partitions 3 --replication-factor 1 > /dev/null
+      --topic "$t" --partitions 3 --replication-factor 1 \
+      --config max.message.bytes=4194304 > /dev/null
     echo "topic ready: $t"
   done
 done < "$TOPICS_FILE"

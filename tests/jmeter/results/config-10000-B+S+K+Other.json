@@ -1,0 +1,22 @@
+{
+  "configuration": "B+S+K+Other",
+  "cache_status": "enabled",
+  "properties": 10000,
+  "search_cases": 1,
+  "requests": 50,
+  "workers": 1,
+  "wall_seconds": 30.423,
+  "requests_per_second": 1.64,
+  "p50_latency_ms": 539.85,
+  "statuses": {
+    "pending_review": 50
+  },
+  "cache_hits": 49,
+  "cache_misses": 1,
+  "cache_hit_rate_percent": 98.0,
+  "p50_latency_ms_by_cache_status": {
+    "miss": 3892.9,
+    "hit": 539.61
+  },
+  "completion_transport": "websocket"
+}

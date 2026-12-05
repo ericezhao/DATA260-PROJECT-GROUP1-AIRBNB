@@ -1,0 +1,14 @@
+{
+  "configuration": "B",
+  "cache_status": "disabled",
+  "properties": 2000,
+  "search_cases": 1,
+  "requests": 50,
+  "workers": 1,
+  "wall_seconds": 1.17,
+  "requests_per_second": 42.73,
+  "p50_latency_ms": 21.78,
+  "statuses": {
+    "pending_review": 50
+  }
+}

@@ -175,7 +175,7 @@ def run_consumer(
     """
     from kafka import KafkaConsumer, OffsetAndMetadata, TopicPartition  # lazy: tests need no broker
 
-    from shared.kafka.producer import EnvelopeProducer
+    from shared.kafka.producer import MAX_RECORD_BYTES, EnvelopeProducer
 
     stop_event = stop_event or threading.Event()
     consumer = KafkaConsumer(
@@ -185,6 +185,7 @@ def run_consumer(
         group_id=group_id,
         enable_auto_commit=False,
         auto_offset_reset="earliest",
+        max_partition_fetch_bytes=MAX_RECORD_BYTES,
     )
     dlq_producer = EnvelopeProducer(bootstrap_servers, client_id=f"{client_id}-dlq")
 

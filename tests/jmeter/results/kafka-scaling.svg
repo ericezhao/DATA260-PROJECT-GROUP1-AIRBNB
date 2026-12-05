@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="520" height="240" viewBox="0 0 520 240">
 <rect width="100%" height="100%" fill="#161616"/>
 <text x="56" y="22" fill="#eee" font-family="system-ui,sans-serif" font-size="14">Kafka drain rate after join</text>
-<rect x="96.0" y="130.2" width="80" height="51.8" fill="#5b8def"/>
-<text x="136.0" y="124.2" fill="#eee" font-size="12" text-anchor="middle">193254.7</text>
+<rect x="96.0" y="132.5" width="80" height="49.5" fill="#5b8def"/>
+<text x="136.0" y="126.5" fill="#eee" font-size="12" text-anchor="middle">188973.2</text>
 <text x="136.0" y="204" fill="#ccc" font-size="12" text-anchor="middle">1 consumer</text>
 <rect x="306.0" y="32.0" width="80" height="150.0" fill="#5b8def"/>
-<text x="346.0" y="26.0" fill="#eee" font-size="12" text-anchor="middle">559501.6</text>
+<text x="346.0" y="26.0" fill="#eee" font-size="12" text-anchor="middle">573007.8</text>
 <text x="346.0" y="204" fill="#ccc" font-size="12" text-anchor="middle">3 consumers</text>
 </svg>

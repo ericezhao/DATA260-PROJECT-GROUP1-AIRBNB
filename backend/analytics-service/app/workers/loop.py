@@ -10,7 +10,7 @@ from kafka import KafkaConsumer, OffsetAndMetadata, TopicPartition
 
 from app.workers.handlers import handle_dlq_bytes, handle_domain_event
 from shared.kafka.consumer import process_message
-from shared.kafka.producer import EnvelopeProducer
+from shared.kafka.producer import MAX_RECORD_BYTES, EnvelopeProducer
 
 logger = logging.getLogger("analytics.workers")
 
@@ -36,6 +36,7 @@ def run_ingest(topics: list[str], group_id: str, store, *, bootstrap_servers: st
     consumer = KafkaConsumer(
         *topics, bootstrap_servers=bootstrap_servers, client_id=f"analytics-{group_id}",
         group_id=group_id, enable_auto_commit=False, auto_offset_reset="earliest",
+        max_partition_fetch_bytes=MAX_RECORD_BYTES,
     )
     producer = EnvelopeProducer(bootstrap_servers, client_id=f"analytics-{group_id}-dlq")
 
@@ -74,6 +75,7 @@ def run_dlq(topics: list[str], group_id: str, store, *, bootstrap_servers: str, 
     consumer = KafkaConsumer(
         *topics, bootstrap_servers=bootstrap_servers, client_id=f"analytics-{group_id}",
         group_id=group_id, enable_auto_commit=False, auto_offset_reset="earliest",
+        max_partition_fetch_bytes=MAX_RECORD_BYTES,
     )
     try:
         while not stop_event.is_set():
